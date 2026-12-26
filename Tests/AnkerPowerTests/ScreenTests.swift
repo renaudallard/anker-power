@@ -86,10 +86,13 @@ import Testing
                               defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
+        // The tabs are in the toolbar, which belongs to the window.
+        host.sceneBridgingOptions = .all
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(300))
-        let picture = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: picture)
+        let frame = try #require(host.superview)
+        let picture = try #require(frame.bitmapImageRepForCachingDisplay(in: frame.bounds))
+        frame.cacheDisplay(in: frame.bounds, to: picture)
         window.close()
         let png = try #require(picture.representation(using: .png, properties: [:]))
         if let folder = ProcessInfo.processInfo.environment["SCREENS"] {
