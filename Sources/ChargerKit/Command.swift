@@ -1,0 +1,107 @@
+/*
+ * Copyright (c) 2026 Renaud Allard <renaud@allard.it>
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+ */
+
+/// Everything this program can ask of the charger.
+///
+/// Two messages of the original app are left out on purpose. 020a tells the
+/// charger which Anker account owns it, and 0201 resets it.
+package enum Command: Equatable, Sendable {
+    case readStatus
+    /// Asks for live readings, which then arrive for ten seconds.
+    case readLive
+    case switchPort(PortGroup, on: Bool)
+    /// Turns the port off after this time.
+    case setTimer(PortGroup, on: Bool, seconds: UInt32)
+    case setSchedule(PortGroup, turnsOn: Bool, Schedule)
+    /// The power drops on all ports for a few seconds. The custom mode needs
+    /// limits, so it is only reached through them.
+    case setMode(ChargingMode)
+    case setLimits(CustomLimits)
+    /// Takes at most two USB-C ports.
+    case setPriority(Set<PortGroup>)
+    case setScreenTimeout(ScreenTimeout)
+    case setBrightness(Int)
+    case setKnobReversed(Bool)
+    case set24Hours(Bool)
+    case setMaximumCompatibility(Bool)
+    case setIdentification(Bool)
+
+    package static let brightnessRange = 20...100
+    package static let brightnessStep = 5
+    package static let maximumPriorityPorts = 2
+
+    var message: UInt16 {
+        switch self {
+        case .readStatus: 0x200
+        case .readLive: 0x20b
+        case .switchPort: 0x207
+        case .setTimer: 0x209
+        case .setSchedule: 0x208
+        case .setMode, .setLimits: 0x206
+        case .setPriority: 0x20c
+        case .setScreenTimeout: 0x203
+        case .setBrightness: 0x204
+        case .setKnobReversed: 0x20e
+        case .set24Hours: 0x210
+        case .setMaximumCompatibility: 0x214
+        case .setIdentification: 0x223
+        }
+    }
+
+    var fields: [(tag: UInt8, value: [UInt8])] {
+        switch self {
+        case .readStatus, .readLive:
+            []
+        case .switchPort(let group, let on):
+            [(0xa2, [group.rawValue]), (0xa3, [on ? 1 : 0])]
+        case .setTimer(let group, let on, let seconds):
+            [(0xa2, [group.rawValue]), (0xa3, [on ? 1 : 0] + seconds.littleEndianBytes)]
+        case .setSchedule(let group, let turnsOn, let schedule):
+            [(0xa2, [group.rawValue]), (0xa3, [turnsOn ? 1 : 0]), (0xa4, schedule.bytes)]
+        case .setMode(let mode):
+            [(0xa2, [mode.rawValue])]
+        case .setLimits(let limits) where limits.protocols.isEmpty:
+            [(0xa2, [ChargingMode.custom.rawValue]), (0xa3, limits.bytes)]
+        case .setLimits(let limits):
+            [(0xa2, [ChargingMode.custom.rawValue]), (0xa3, limits.bytes),
+             (0xa4, limits.protocols)]
+        case .setPriority(let groups):
+            [(0xa2, [groups.filter(\.isUSBC).reduce(0) { $0 | 1 << $1.rawValue }])]
+        case .setScreenTimeout(let timeout):
+            [(0xa2, [timeout.rawValue])]
+        case .setBrightness(let percent):
+            [(0xa2, [Self.validBrightness(percent)])]
+        case .setKnobReversed(let on), .set24Hours(let on), .setIdentification(let on):
+            [(0xa2, [on ? 1 : 0])]
+        case .setMaximumCompatibility(let on):
+            [(0xa2, [on ? 0 : 1])]
+        }
+    }
+
+    private static func validBrightness(_ percent: Int) -> UInt8 {
+        let inRange = min(max(percent, brightnessRange.lowerBound), brightnessRange.upperBound)
+        return UInt8(inRange / brightnessStep * brightnessStep)
+    }
+}

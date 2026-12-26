@@ -1,0 +1,74 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Run tests
+        run: |
+          mkdir -p .build/screens
+          SCREENS="$PWD/.build/screens" swift test
+
+      - name: Upload screens
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screens
+          path: .build/screens
+
+  build:
+    runs-on: macos-26
+    strategy:
+      matrix:
+        arch: [arm64, x86_64]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build disk image (${{ matrix.arch }})
+        run: |
+          sh build-app.sh ${{ matrix.arch }}
+          mkdir .build/dmg
+          cp -a ".build/Anker Power.app" .build/dmg/
+          ln -s /Applications .build/dmg/Applications
+          # This fails now and then on GitHub because the disk is busy.
+          for pause in 5 20 0; do
+            hdiutil create -volname "Anker Power" -srcfolder .build/dmg \
+              -ov -format UDZO .build/anker-power-${{ matrix.arch }}.dmg && exit
+            sleep "$pause"
+          done
+          exit 1
+
+      - name: Upload disk image
+        uses: actions/upload-artifact@v7
+        with:
+          name: anker-power-${{ matrix.arch }}
+          path: .build/anker-power-${{ matrix.arch }}.dmg
+
+  release:
+    needs: [test, build]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: anker-power-*
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          files: anker-power-*.dmg

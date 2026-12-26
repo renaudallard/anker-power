@@ -1,0 +1,112 @@
+/*
+ * Copyright (c) 2026 Renaud Allard <renaud@allard.it>
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+ */
+
+import AppKit
+import ChargerKit
+import SwiftUI
+
+@main
+struct AnkerPowerApp: App {
+    static let windowID = "charger"
+
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+    @State private var charger: Charger
+    @State private var thermostat: Thermostat
+
+    init() {
+        let charger = Charger(radio: BluetoothRadio())
+        _charger = State(initialValue: charger)
+        _thermostat = State(initialValue: Thermostat(charger: charger) { CPUThermometer() })
+    }
+
+    var body: some Scene {
+        Window("Anker Power", id: Self.windowID) {
+            ContentView()
+                .environment(charger)
+                .environment(thermostat)
+        }
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 480, height: 620)
+
+        MenuBarExtra {
+            MenuContent()
+                .environment(charger)
+        } label: {
+            Image(systemName: "bolt.fill")
+            if charger.state == .ready, let status = charger.status {
+                Text(status.watts.formatted(.watts(digits: 0)))
+            }
+        }
+    }
+}
+
+/// Keeps the app working in the menu bar when the window is closed.
+private final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var activity: (any NSObjectProtocol)?
+
+    /// macOS slows down programs without a window, and the charger only stays
+    /// connected if it is asked for its status in time.
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        activity = ProcessInfo.processInfo.beginActivity(
+            options: .userInitiatedAllowingIdleSystemSleep, reason: "Connected to the charger")
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+}
+
+private struct MenuContent: View {
+    @Environment(Charger.self) private var charger
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        if charger.state == .ready, let status = charger.status {
+            ForEach(PortGroup.allCases, id: \.self) { group in
+                if let control = status.controls[group] {
+                    Toggle("\(group.name)   \(status.watts(of: group).formatted(.watts()))",
+                           isOn: Binding { control.isOn } set: {
+                               charger.perform(.switchPort(group, on: $0))
+                           })
+                }
+            }
+            .disabled(status.isUpdating)
+        } else {
+            Text("Not connected")
+        }
+        switch charger.trouble {
+        case .refused: Text("The charger refused the last change")
+        case .lost: Text("The last change may not have reached the charger")
+        case nil: EmptyView()
+        }
+        Divider()
+        Button("Open Anker Power") {
+            openWindow(id: AnkerPowerApp.windowID)
+            NSApplication.shared.activate()
+        }
+        Button("Quit") { NSApplication.shared.terminate(nil) }
+            .keyboardShortcut("q")
+    }
+}

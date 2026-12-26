@@ -1,0 +1,168 @@
+/*
+ * Copyright (c) 2026 Renaud Allard <renaud@allard.it>
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+ */
+
+import ChargerKit
+import Foundation
+
+extension ChargerPort {
+    var name: String {
+        switch self {
+        case .c1: "C1"
+        case .c2: "C2"
+        case .c3: "C3"
+        case .c4: "C4"
+        case .a1: "A1"
+        case .a2: "A2"
+        }
+    }
+}
+
+extension PortGroup {
+    var name: String {
+        switch self {
+        case .c1: "USB-C 1"
+        case .c2: "USB-C 2"
+        case .c3: "USB-C 3"
+        case .c4: "USB-C 4"
+        case .a: "USB-A"
+        }
+    }
+
+    var ports: [ChargerPort] { ChargerPort.allCases.filter { $0.group == self } }
+}
+
+extension ChargingMode {
+    var name: String {
+        switch self {
+        case .automatic: "Automatic"
+        case .priority: "Port priority"
+        case .dualLaptop: "Dual laptop"
+        case .lowCurrent: "Low power"
+        case .custom: "Custom limits"
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .automatic: "Shares the power according to what each device needs."
+        case .priority: "Serves up to two USB-C ports first."
+        case .dualLaptop: "Reserves most of the power for two laptops on USB-C 1 and 2."
+        case .lowCurrent: "Gives USB-C 1 up to 65 W, the other USB-C ports 20 W and USB-A 15 W."
+        case .custom: "Uses your own limit for each port."
+        }
+    }
+}
+
+extension ScreenTimeout {
+    var name: String {
+        switch self {
+        case .never: "Never"
+        case .thirtySeconds: "After 30 seconds"
+        case .oneMinute: "After 1 minute"
+        case .fiveMinutes: "After 5 minutes"
+        case .thirtyMinutes: "After 30 minutes"
+        }
+    }
+}
+
+extension PortControl {
+    var timeLeft: String {
+        let units: Set<Duration.UnitsFormatStyle.Unit> =
+            timerRemaining < 60 ? [.seconds] : [.hours, .minutes]
+        return Duration.seconds(timerRemaining)
+            .formatted(.units(allowed: units, width: .abbreviated))
+    }
+}
+
+extension CustomLimits {
+    static func name(of limit: Int) -> String {
+        limit == 0 ? "off" : Double(limit).formatted(.watts(digits: 0))
+    }
+
+    var summary: String {
+        PortGroup.allCases.map { "\($0.name) \(Self.name(of: watts[$0] ?? 0))" }
+            .joined(separator: ", ")
+    }
+}
+
+extension Int {
+    var degrees: String { "\(self) \u{b0}C" }
+}
+
+extension TemperatureRule {
+    var summary: String {
+        turnOnAt > turnOffAt
+            ? "On from \(turnOnAt.degrees), off again at \(turnOffAt.degrees)"
+            : "Off from \(turnOffAt.degrees), on again at \(turnOnAt.degrees)"
+    }
+}
+
+extension ChargerStatus {
+    func watts(of group: PortGroup) -> Double {
+        group.ports.reduce(0) { $0 + (readings[$1]?.watts ?? 0) }
+    }
+
+    /// Who made the device on a port, from its USB vendor number.
+    func maker(on port: ChargerPort) -> String? {
+        switch vendors[port] {
+        case 0x03f0: "HP"
+        case 0x045e: "Microsoft"
+        case 0x04e8: "Samsung"
+        case 0x057e: "Nintendo"
+        case 0x05ac: "Apple"
+        case 0x0b05: "ASUS"
+        case 0x12d1: "Huawei"
+        case 0x1462: "MSI"
+        case 0x1532: "Razer"
+        case 0x17ef: "Lenovo"
+        case 0x18d1: "Google"
+        case 0x2717: "Xiaomi"
+        case 0x413c: "Dell"
+        default: nil
+        }
+    }
+
+    var problems: [String] {
+        (faults.contains(.overheating) ? ["The charger is too hot."] : [])
+            + PortGroup.allCases.filter { faults.contains(.port($0)) }.map {
+                "The charger reports a fault on \($0.name)."
+            }
+    }
+}
+
+struct UnitStyle: FormatStyle {
+    let unit: String
+    let digits: Int
+
+    func format(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(digits))) + "\u{a0}" + unit
+    }
+}
+
+extension FormatStyle where Self == UnitStyle {
+    static func watts(digits: Int = 1) -> UnitStyle { UnitStyle(unit: "W", digits: digits) }
+    static var volts: UnitStyle { UnitStyle(unit: "V", digits: 1) }
+    static var amperes: UnitStyle { UnitStyle(unit: "A", digits: 2) }
+}

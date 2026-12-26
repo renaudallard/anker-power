@@ -1,0 +1,91 @@
+/*
+ * Copyright (c) 2026 Renaud Allard <renaud@allard.it>
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+ */
+
+import ChargerKit
+import SwiftUI
+
+struct ContentView: View {
+    @Environment(Charger.self) private var charger
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let status = charger.status {
+                StatusView(status: status)
+            } else {
+                ConnectionView(state: charger.state, found: charger.found,
+                               isUnstable: charger.isUnstable)
+            }
+        }
+        .frame(minWidth: 420, minHeight: 480)
+        .alert("The charger refused the change", isPresented: isTelling(.refused)) {}
+        .alert("The connection broke, so the change may not have reached the charger",
+               isPresented: isTelling(.lost)) {}
+        .onAppear { charger.trouble = nil }
+    }
+
+    private func isTelling(_ trouble: Charger.Trouble) -> Binding<Bool> {
+        Binding {
+            charger.trouble == trouble
+        } set: {
+            if !$0, charger.trouble == trouble { charger.trouble = nil }
+        }
+    }
+}
+
+struct StatusView: View {
+    @Environment(Charger.self) private var charger
+    let status: ChargerStatus
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(notices, id: \.self) { notice in
+                Label(notice, systemImage: "exclamationmark.triangle.fill")
+                    .symbolRenderingMode(.multicolor)
+                    .padding(8)
+            }
+            TabView {
+                Tab("Ports", systemImage: "powerplug") { PortsView(status: status) }
+                Tab("Charging", systemImage: "bolt") { ChargingView(status: status) }
+                Tab("Temperature", systemImage: "thermometer.medium") { TemperatureView() }
+                Tab("Display", systemImage: "display") { DisplayView(status: status) }
+            }
+            .disabled(status.isUpdating || !isConnected)
+        }
+        .toolbar {
+            Menu("Charger", systemImage: "ellipsis") {
+                Text("Firmware \(status.firmware)")
+                AnotherChargerButton()
+            }
+        }
+    }
+
+    private var isConnected: Bool { charger.state == .ready }
+
+    private var notices: [String] {
+        (isConnected ? [] : ["The connection is lost. Trying again."])
+            + status.problems
+            + (status.isUpdating ? ["The charger is updating its firmware."] : [])
+    }
+}

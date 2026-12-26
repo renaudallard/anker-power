@@ -1,0 +1,304 @@
+/*
+ * Copyright (c) 2026 Renaud Allard <renaud@allard.it>
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+ */
+
+import Testing
+@testable import ChargerKit
+
+@Suite struct StatusTests {
+    /// What a charger with firmware 2.1.1.6 sent, with two devices plugged in
+    /// and both USB-A ports switched off.
+    static let answer = hex("""
+        00 a10131 a203024408 a303020000
+        a4080400000014000000 a5080400000014000000
+        a60804 01843aba009500 a70804 019c1314000a00
+        a8080400000000000000 a9080400000000000000
+        aa140401ff0c0000ff0c000000580200000000000000
+        ab140401ff0c0000ff0c000000580200000000000000
+        ac140401ff0c0000ff0c000000580200000000000000
+        ad140401ff0c0000ff0c000000580200000000000000
+        ae140400ff0c0000ff0c000000580200000000000000
+        af0604c300000000 b0020101 b1020101 b203040000 b302013c b4020100 b5020101
+        b6020101 b70302ff06 b80804010046412d2d18 b906040900 15007f
+        ba0d043b00003b00003b00003b0000 bb020101 bc020101
+        bd1104fafffbfffafffbffac050871ac050078
+        be1104ffffffffffffffff01002500ffffffff bf020101 fe050300f15365
+        """)
+
+    private func status(_ answer: [UInt8] = Self.answer) throws -> ChargerStatus {
+        let fields = try #require(Fields(answer))
+        return try #require(ChargerStatus(fields))
+    }
+
+    @Test func readsPorts() throws {
+        let status = try status()
+        #expect(status.firmware == "2.1.1.6")
+        #expect(status.faults.isEmpty)
+        #expect(!status.isUpdating)
+        #expect(status.readings[.c1]?.isActive == false)
+        let c3 = try #require(status.readings[.c3])
+        #expect(c3.isActive)
+        #expect(c3.volts == 14.98)
+        #expect(c3.amperes == 0.186)
+        #expect(c3.watts == 1.49)
+        #expect(abs(status.watts - 1.59) < 0.001)
+        #expect(status.vendors == [.c3: 0x05ac, .c4: 0x05ac])
+    }
+
+    @Test func readsControls() throws {
+        let status = try status()
+        #expect(PortGroup.allCases.map { status.controls[$0]?.isOn }
+            == [true, true, true, true, false])
+        let c1 = try #require(status.controls[.c1])
+        #expect(c1.turnOn == nil)
+        #expect(c1.turnOff == nil)
+        #expect(!c1.timerIsOn)
+        #expect(c1.timerSeconds == 600)
+        #expect(c1.timerRemaining == 0)
+        #expect(!c1.hasPriority)
+    }
+
+    @Test func readsSettings() throws {
+        let status = try status()
+        #expect(status.mode == .automatic)
+        #expect(status.limits?.watts == [.c1: 70, .c2: 65, .c3: 45, .c4: 45, .a: 24])
+        #expect(status.limits?.protocols == hex("3b00003b00003b00003b0000"))
+        #expect(status.screenTimeout == .thirtySeconds)
+        #expect(status.brightness == 60)
+        #expect(status.knobIsReversed == false)
+        #expect(status.uses24Hours == true)
+        #expect(status.maximumCompatibility == false)
+        #expect(status.identifiesDevices == true)
+    }
+
+    @Test func readsSchedulesTimerAndPriority() throws {
+        let control = try #require(PortControl(hex("0101071e1f00163b7f01100e0000 2c010000 02")))
+        #expect(control.turnOn == Schedule(isOn: true, hour: 7, minute: 30, days: 0x1f))
+        #expect(control.turnOff == Schedule(isOn: false, hour: 22, minute: 59, days: 0x7f))
+        #expect(control.timerIsOn)
+        #expect(control.timerSeconds == 3600)
+        #expect(control.timerRemaining == 300)
+        #expect(control.hasPriority)
+    }
+
+    @Test func readsFaults() {
+        #expect(ChargerStatus.Faults(rawValue: 0x01) == .overheating)
+        #expect(ChargerStatus.Faults(rawValue: 0x02) == .port(.c1))
+        #expect(ChargerStatus.Faults(rawValue: 0x20) == .port(.a))
+    }
+
+    @Test func takesLiveReadings() throws {
+        var status = try status()
+        let live = try #require(Fields(hex("""
+            a10131 a2080401204e88131027 a3080400000000000000
+            a81104ac050871fafffbff0000000000000000
+            """)))
+        status.update(live: live)
+        #expect(status.readings[.c1]?.watts == 100)
+        #expect(status.readings[.c1]?.volts == 20)
+        #expect(status.readings[.c1]?.amperes == 5)
+        #expect(status.readings[.c3]?.watts == 1.49)
+        #expect(status.vendors == [.c1: 0x05ac])
+        #expect(status.brightness == 60)
+    }
+
+    /// Every command must show up in the status at once and in the same place
+    /// where the charger reports it.
+    @Test func appliesCommands() throws {
+        var status = try status()
+        let schedule = Schedule(isOn: true, hour: 7, minute: 30, days: 0x1f)
+        var limits = try #require(status.limits)
+        limits.set(20, for: .c1, replacing: limits)
+        for command: Command in [
+            .readStatus, .readLive, .switchPort(.c2, on: false),
+            .setTimer(.c3, on: true, seconds: 900), .setSchedule(.a, turnsOn: true, schedule),
+            .setSchedule(.c1, turnsOn: false, schedule), .setMode(.priority),
+            .setPriority([.c1, .c4]), .setScreenTimeout(.never), .setBrightness(80),
+            .setKnobReversed(true), .set24Hours(false), .setMaximumCompatibility(true),
+            .setIdentification(false),
+        ] {
+            status.apply(command)
+        }
+        #expect(PortGroup.allCases.map { status.controls[$0]?.isOn }
+            == [true, false, true, true, false])
+        #expect(status.controls[.c3]?.timerIsOn == true)
+        #expect(status.controls[.c3]?.timerRemaining == 900)
+        #expect(status.controls[.a]?.turnOn == schedule)
+        #expect(status.controls[.a]?.turnOff == nil)
+        #expect(status.controls[.c1]?.turnOff == schedule)
+        #expect(PortGroup.allCases.map { status.controls[$0]?.hasPriority }
+            == [true, false, false, true, false])
+        #expect(status.mode == .priority)
+        #expect(status.screenTimeout == .never)
+        #expect(status.brightness == 80)
+        #expect(status.knobIsReversed == true)
+        #expect(status.uses24Hours == false)
+        #expect(status.maximumCompatibility == true)
+        #expect(status.identifiesDevices == false)
+        let stored = status.limits
+        status.apply(.setLimits(limits))
+        #expect(status.mode == .custom)
+        #expect(status.limits == stored)
+    }
+
+    @Test func keepsUnknownSettingsUnknown() throws {
+        let status = try status(Array(Self.answer.prefix(74)))
+        #expect(status.firmware == "2.1.1.6")
+        #expect(status.controls.isEmpty)
+        #expect(status.mode == nil)
+        #expect(status.limits == nil)
+        #expect(status.brightness == nil)
+        #expect(status.maximumCompatibility == nil)
+        #expect(status.vendors.isEmpty)
+    }
+
+    /// Cuts every value short in turn. None may crash, whatever is missing.
+    @Test func survivesShortValues() throws {
+        var index = 1
+        while index < Self.answer.count {
+            let length = Int(Self.answer[index + 1])
+            for kept in 0..<length {
+                let cut = Self.answer[..<index] + [Self.answer[index], UInt8(kept)]
+                    + Self.answer[(index + 2)..<(index + 2 + kept)]
+                    + Self.answer[(index + 2 + length)...]
+                let fields = try #require(Fields(Array(cut)))
+                _ = ChargerStatus(fields)
+                var status = try status()
+                status.update(live: fields)
+            }
+            index += 2 + length
+        }
+    }
+}
+
+@Suite struct CommandTests {
+    private func payload(_ command: Command) -> [UInt8] {
+        var writer = FieldWriter()
+        for (tag, value) in command.fields {
+            writer.typed(tag, value)
+        }
+        return writer.bytes
+    }
+
+    @Test(arguments: [
+        (Command.readStatus, 0x200, ""),
+        (.readLive, 0x20b, ""),
+        (.switchPort(.c1, on: true), 0x207, "a2020100a3020101"),
+        (.switchPort(.a, on: false), 0x207, "a2020104a3020100"),
+        (.setTimer(.c1, on: true, seconds: 300), 0x209, "a2020100a306040 12c010000"),
+        (.setTimer(.c2, on: false, seconds: 7200), 0x209, "a2020101a3060400201c0000"),
+        (.setSchedule(.c3, turnsOn: false,
+                      Schedule(isOn: true, hour: 23, minute: 5, days: 0x7f)),
+         0x208, "a2020102a3020100a4050301 17057f"),
+        (.setMode(.dualLaptop), 0x206, "a2020103"),
+        (.setPriority([.c1, .c4]), 0x20c, "a2020109"),
+        (.setPriority([]), 0x20c, "a2020100"),
+        (.setScreenTimeout(.thirtyMinutes), 0x203, "a2020104"),
+        (.setBrightness(60), 0x204, "a202013c"),
+        (.setBrightness(3), 0x204, "a2020114"),
+        (.setBrightness(1000), 0x204, "a2020164"),
+        (.setBrightness(64), 0x204, "a202013c"),
+        (.setKnobReversed(true), 0x20e, "a2020101"),
+        (.set24Hours(false), 0x210, "a2020100"),
+        (.setMaximumCompatibility(true), 0x214, "a2020100"),
+        (.setMaximumCompatibility(false), 0x214, "a2020101"),
+        (.setIdentification(true), 0x223, "a2020101"),
+    ] as [(Command, UInt16, String)])
+    func encodes(_ command: Command, _ message: UInt16, _ expected: String) {
+        #expect(command.message == message)
+        #expect(payload(command) == hex(expected))
+    }
+
+    @Test func encodesLimits() throws {
+        let limits = try #require(CustomLimits(
+            limits: hex("0100 0f1619140f"), protocols: hex("0200000b00000b0000020000")))
+        #expect(limits.isValid)
+        #expect(payload(.setLimits(limits)) == hex("""
+            a2020105 a308040 1000f1619140f a40d040200000b00000b0000020000
+            """))
+        let plain = try #require(CustomLimits(limits: hex("0201 4641 2d2d18"), protocols: nil))
+        #expect(payload(.setLimits(plain)) == hex("a2020105 a30804020146412d2d18"))
+    }
+
+    @Test func choosesProtocolsForLimits() throws {
+        let stored = try #require(CustomLimits(
+            limits: hex("0100 46412d2d18"), protocols: hex("3b00003900003b00003b0000")))
+        var limits = stored
+        limits.set(140, for: .c1, replacing: stored)
+        limits.set(60, for: .c2, replacing: stored)
+        limits.set(22, for: .c3, replacing: stored)
+        limits.set(0, for: .c4, replacing: stored)
+        limits.set(0, for: .a, replacing: stored)
+        #expect(limits.total == 222)
+        #expect(limits.isValid)
+        #expect(limits.protocols == hex("3b00003900000b0000000000"))
+        limits.set(20, for: .c1, replacing: stored)
+        limits.set(100, for: .c4, replacing: stored)
+        #expect(limits.protocols == hex("0200003900000b00003b0000"))
+        for group in PortGroup.allCases {
+            limits.set(15, for: group, replacing: stored)
+            limits.set(stored.watts[group] ?? 0, for: group, replacing: stored)
+        }
+        #expect(limits == stored)
+    }
+
+    @Test func rejectsBadLimits() throws {
+        let limits = try #require(CustomLimits(limits: hex("010046412d2d18"), protocols: nil))
+        #expect(limits.isValid)
+        for (watts, group) in [(141, PortGroup.c1), (14, .c1), (101, .c2), (-1, .c3),
+                               (20, .a), (100, .c2)] {
+            var changed = limits
+            changed.set(watts, for: group, replacing: limits)
+            #expect(!changed.isValid, "\(watts) W on \(group)")
+        }
+    }
+
+    /// The user may be changing limits while the charger sends new ones.
+    @Test func takesProtocolsOnlyWhereKnown() throws {
+        let without = try #require(CustomLimits(limits: hex("0100 46412d2d18"), protocols: nil))
+        let with = try #require(CustomLimits(
+            limits: hex("0100 46412d2d18"), protocols: hex("3b00003900003b00003b0000")))
+        var limits = without
+        limits.set(30, for: .c4, replacing: with)
+        #expect(limits.protocols.isEmpty)
+        limits = with
+        limits.set(30, for: .c4, replacing: without)
+        #expect(limits.watts[.c4] == 30)
+        #expect(limits.protocols == hex("3b00003900003b00000b0000"))
+    }
+
+    @Test func neverClaimsOrResetsTheCharger() throws {
+        let limits = try #require(CustomLimits(limits: hex("010046412d2d18"), protocols: nil))
+        let messages: [Command] = [
+            .setLimits(limits),
+            .readStatus, .readLive, .switchPort(.c1, on: true),
+            .setTimer(.c1, on: true, seconds: 1),
+            .setSchedule(.c1, turnsOn: true, Schedule(isOn: true, hour: 0, minute: 0, days: 0)),
+            .setMode(.automatic), .setPriority([]), .setScreenTimeout(.never),
+            .setBrightness(20), .setKnobReversed(true), .set24Hours(true),
+            .setMaximumCompatibility(true), .setIdentification(true),
+        ]
+        #expect(messages.allSatisfy { $0.message != 0x201 && $0.message != 0x20a })
+    }
+}

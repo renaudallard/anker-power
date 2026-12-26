@@ -1,0 +1,412 @@
+/*
+ * Copyright (c) 2026 Renaud Allard <renaud@allard.it>
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+ */
+
+import Foundation
+import Observation
+
+/// The charger as the user interface sees it. Keeps the connection up and the
+/// status current.
+@MainActor @Observable package final class Charger {
+    package enum State: Equatable {
+        case off(RadioProblem)
+        /// The user has to choose one of the chargers found.
+        case choosing
+        /// The charger is known but not in reach.
+        case waiting
+        case connecting
+        /// The dial has to be pressed on the charger.
+        case confirming(until: Date)
+        case ready
+        case failed(Failure)
+    }
+
+    package enum Failure: Equatable, Sendable {
+        case notConfirmed
+        /// The charger speaks in a way this program does not understand.
+        case notUnderstood
+    }
+
+    /// What went wrong with a change the user made.
+    package enum Trouble: Equatable, Sendable {
+        case refused
+        /// The connection broke before the charger answered.
+        case lost
+    }
+
+    struct Timing {
+        var answer: Duration = .seconds(10)
+        var confirmationGrace: Duration = .seconds(5)
+        /// Shorter than the ten seconds for which live readings arrive.
+        var poll: Duration = .seconds(8)
+        /// How long the charger may leave status requests unanswered.
+        var silence: Duration = .seconds(20)
+        var refresh: Duration = .milliseconds(300)
+        /// How long the last status stays when the connection is lost.
+        var memory: Duration = .seconds(15)
+        /// The first pause before connecting again. It doubles every time.
+        var retry: Duration = .seconds(1)
+    }
+
+    private struct Request {
+        let command: Command
+        let byUser: Bool
+    }
+
+    private enum Key {
+        static let charger = "charger"
+        static let token = "token"
+    }
+
+    private static let maximumDoublings = 6
+    private static let unstableAfter = 3
+
+    package private(set) var state = State.off(.notReady)
+    package private(set) var found: [FoundCharger] = []
+    /// Kept for a moment when the connection is lost, so check the state too.
+    package private(set) var status: ChargerStatus?
+    /// The user interface clears this once the user knows.
+    package var trouble: Trouble?
+
+    /// How often the connection got lost since it was last of use.
+    private var failures = 0
+
+    @ObservationIgnored private let radio: any Radio
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let timing: Timing
+    @ObservationIgnored private var session: Session?
+    @ObservationIgnored private var target: UUID?
+    /// The status without changes the charger may not have got.
+    @ObservationIgnored private var confirmed: ChargerStatus?
+    /// In the order they were sent.
+    @ObservationIgnored private var unanswered: [Request] = []
+    @ObservationIgnored private var watchdog: Task<Void, Never>?
+    @ObservationIgnored private var polling: Task<Void, Never>?
+    @ObservationIgnored private var refresh: Task<Void, Never>?
+    @ObservationIgnored private var retry: Task<Void, Never>?
+    @ObservationIgnored private var memory: Task<Void, Never>?
+
+    package convenience init(radio: any Radio) {
+        self.init(radio: radio, defaults: .standard, timing: Timing())
+    }
+
+    init(radio: any Radio, defaults: UserDefaults, timing: Timing) {
+        self.radio = radio
+        self.defaults = defaults
+        self.timing = timing
+        radio.listener = { [weak self] in self?.handle($0) }
+    }
+
+    // MARK: For the user interface
+
+    package var isUnstable: Bool { failures >= Self.unstableAfter }
+
+    /// Connects to the charger used last, or looks for chargers.
+    package func start() {
+        reset()
+        radio.disconnect()
+        failures = 0
+        target = id
+        connect()
+    }
+
+    package func choose(_ charger: FoundCharger) {
+        guard state == .choosing else { return }
+        target = charger.id
+        connect()
+    }
+
+    package func forget() {
+        defaults.removeObject(forKey: Key.charger)
+        target = nil
+        start()
+        trouble = nil
+    }
+
+    /// Only what the user asked for leads to trouble.
+    package func perform(_ command: Command, byUser: Bool = true) {
+        let isPossible = state == .ready && status != nil
+        if byUser { trouble = isPossible ? nil : .lost }
+        guard isPossible else { return }
+        status?.apply(command)
+        send(command, byUser: byUser)
+    }
+
+    // MARK: Connection
+
+    private func handle(_ event: RadioEvent) {
+        switch event {
+        case .on:
+            start()
+        case .off(let problem):
+            reset()
+            state = .off(problem)
+        case .found(let charger):
+            add(charger)
+        case .reached:
+            guard state == .waiting else { return }
+            state = .connecting
+            watch(for: timing.answer)
+        case .connected:
+            open()
+        case .received(let packet):
+            receive(packet)
+        case .disconnected:
+            lost()
+        }
+    }
+
+    private func connect() {
+        if let target, radio.connect(to: target) {
+            state = .waiting
+            return
+        }
+        target = nil
+        found = []
+        state = .choosing
+        radio.search()
+    }
+
+    private func add(_ charger: FoundCharger) {
+        guard state == .choosing else { return }
+        if let index = found.firstIndex(where: { $0.id == charger.id }) {
+            found[index] = charger
+        } else {
+            found.append(charger)
+        }
+        // The system may have lost track of the charger used last.
+        if charger.id == remembered { choose(charger) }
+    }
+
+    private func open() {
+        guard state == .connecting else { return }
+        let session = Session(token: token) { .now() }
+        self.session = session
+        do {
+            radio.send(try session.opening())
+            watch(for: timing.answer)
+        } catch {
+            fail(.notUnderstood)
+        }
+    }
+
+    private func receive(_ packet: [UInt8]) {
+        do {
+            guard let output = try session?.receive(packet) else { return }
+            if let answer = output.send {
+                radio.send(answer)
+                watch(for: timing.answer)
+            }
+            switch output.event {
+            case .confirmationNeeded(let seconds):
+                forgetStatus()
+                state = .confirming(until: .now + TimeInterval(seconds))
+                watch(for: .seconds(seconds) + timing.confirmationGrace)
+            case .ready:
+                becomeReady()
+            case .message(let message, let fields):
+                let request = takeRequest(answeredBy: message)
+                if let report = Report(message, fields) {
+                    handle(report, to: request)
+                }
+            case nil:
+                break
+            }
+        } catch {
+            if case .confirming = state {
+                fail(.notConfirmed)
+            } else {
+                fail(.notUnderstood)
+            }
+        }
+    }
+
+    private func becomeReady() {
+        defaults.set(target?.uuidString, forKey: Key.charger)
+        state = .ready
+        watch(for: timing.silence)
+        polling = Task { [weak self, timing] in
+            while !Task.isCancelled {
+                guard self?.poll() != nil else { return }
+                try? await Task.sleep(for: timing.poll)
+            }
+        }
+    }
+
+    private func poll() {
+        send(.readStatus)
+        send(.readLive)
+    }
+
+    private func handle(_ report: Report, to request: Request?) {
+        switch report {
+        case .status(let status):
+            confirmed = status
+            self.status = status
+            // The charger did not know these yet when it answered.
+            for request in unanswered {
+                self.status?.apply(request.command)
+            }
+            memory?.cancel()
+            memory = nil
+            watch(for: timing.silence)
+        case .badStatus:
+            if status == nil { fail(.notUnderstood) }
+        case .live(let fields):
+            status?.update(live: fields)
+            failures = 0
+        case .accepted:
+            if let request { confirmed?.apply(request.command) }
+            readStatusSoon()
+        case .refused:
+            if request?.byUser == true { trouble = .refused }
+            readStatusSoon()
+        case .changed:
+            readStatusSoon()
+        }
+    }
+
+    /// The charger deals with requests in order, so a status also settles all
+    /// that came before it.
+    private func takeRequest(answeredBy message: UInt16) -> Request? {
+        guard let index = unanswered.firstIndex(where: {
+            $0.command.message | Frame.response == message
+        }) else { return nil }
+        let request = unanswered.remove(at: index)
+        if request.command == .readStatus { unanswered.removeFirst(index) }
+        return request
+    }
+
+    /// Several changes in a row lead to one request.
+    private func readStatusSoon() {
+        guard refresh == nil else { return }
+        refresh = Task { [weak self, timing] in
+            try? await Task.sleep(for: timing.refresh)
+            guard !Task.isCancelled else { return }
+            self?.refresh = nil
+            self?.send(.readStatus)
+        }
+    }
+
+    private func send(_ command: Command, byUser: Bool = false) {
+        guard state == .ready, let packet = try? session?.packet(for: command) else { return }
+        unanswered.append(Request(command: command, byUser: byUser))
+        radio.send(packet)
+    }
+
+    private func watch(for duration: Duration) {
+        watchdog?.cancel()
+        watchdog = Task { [weak self] in
+            try? await Task.sleep(for: duration)
+            guard !Task.isCancelled else { return }
+            self?.radio.disconnect()
+            self?.lost()
+        }
+    }
+
+    private func lost() {
+        let last = state
+        close()
+        switch last {
+        case .confirming:
+            reset()
+            state = .failed(.notConfirmed)
+        case .waiting, .connecting, .ready:
+            if last == .ready {
+                status = confirmed
+                forgetStatusLater()
+            }
+            failures += 1
+            state = .waiting
+            connectLater()
+        case .off, .choosing, .failed:
+            break
+        }
+    }
+
+    /// Most losses are short. The user should not lose what they are doing.
+    private func forgetStatusLater() {
+        guard memory == nil else { return }
+        memory = Task { [weak self, timing] in
+            try? await Task.sleep(for: timing.memory)
+            guard !Task.isCancelled else { return }
+            self?.forgetStatus()
+        }
+    }
+
+    private func forgetStatus() {
+        memory?.cancel()
+        memory = nil
+        status = nil
+        confirmed = nil
+    }
+
+    private func connectLater() {
+        let pause = timing.retry * (1 << min(failures - 1, Self.maximumDoublings))
+        retry = Task { [weak self] in
+            try? await Task.sleep(for: pause)
+            guard !Task.isCancelled else { return }
+            self?.connect()
+        }
+    }
+
+    private func fail(_ failure: Failure) {
+        reset()
+        radio.disconnect()
+        state = .failed(failure)
+    }
+
+    private func reset() {
+        close()
+        forgetStatus()
+    }
+
+    private func close() {
+        watchdog?.cancel()
+        polling?.cancel()
+        refresh?.cancel()
+        refresh = nil
+        retry?.cancel()
+        if unanswered.contains(where: \.byUser) { trouble = .lost }
+        unanswered = []
+        session = nil
+    }
+
+    /// The charger in use, or else the one used last.
+    var id: UUID? { target ?? remembered }
+
+    /// The charger that accepted this client last.
+    private var remembered: UUID? {
+        defaults.string(forKey: Key.charger).flatMap(UUID.init)
+    }
+
+    /// The charger knows accepted clients by this.
+    private var token: String {
+        if let token = defaults.string(forKey: Key.token),
+           (1...Int(UInt8.max)).contains(token.utf8.count) { return token }
+        let token = UUID().uuidString.lowercased()
+        defaults.set(token, forKey: Key.token)
+        return token
+    }
+}

@@ -1,0 +1,177 @@
+/*
+ * Copyright (c) 2026 Renaud Allard <renaud@allard.it>
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+ */
+
+import ChargerKit
+import SwiftUI
+
+/// The timer and the schedule of a port.
+struct TimesView: View {
+    private static let durations: [Duration] = [
+        .seconds(15 * 60), .seconds(30 * 60), .seconds(3600), .seconds(2 * 3600),
+        .seconds(4 * 3600), .seconds(8 * 3600), .seconds(12 * 3600),
+    ]
+
+    @Environment(Charger.self) private var charger
+    @Environment(\.dismiss) private var dismiss
+    private let group: PortGroup
+    private let control: PortControl
+    @State private var turnOn: Schedule
+    @State private var turnOff: Schedule
+    /// What the user started from, as the charger may change it meanwhile.
+    @State private var original: (turnOn: Schedule, turnOff: Schedule)
+
+    init(group: PortGroup, control: PortControl) {
+        self.group = group
+        self.control = control
+        let turnOn = control.turnOn ?? .unset(hour: 7)
+        let turnOff = control.turnOff ?? .unset(hour: 22)
+        _turnOn = State(initialValue: turnOn)
+        _turnOff = State(initialValue: turnOff)
+        _original = State(initialValue: (turnOn, turnOff))
+    }
+
+    var body: some View {
+        Form {
+            Section("Timer") {
+                if control.timerIsOn {
+                    LabeledContent("Turns off in", value: control.timeLeft)
+                    Button("Cancel Timer") {
+                        charger.perform(.setTimer(group, on: false, seconds: control.timerSeconds))
+                    }
+                } else {
+                    Menu("Turn Off After") {
+                        ForEach(Self.durations, id: \.self) { duration in
+                            Button(duration.formatted(.units(allowed: [.hours, .minutes],
+                                                             width: .wide))) {
+                                charger.perform(.setTimer(
+                                    group, on: true, seconds: UInt32(duration.components.seconds)))
+                            }
+                        }
+                    }
+                    .disabled(!control.isOn)
+                }
+            }
+            ScheduleSection(title: "Turn on by itself", schedule: $turnOn)
+            ScheduleSection(title: "Turn off by itself", schedule: $turnOff)
+            Section {
+                HStack {
+                    Spacer()
+                    Button("Save Schedule", action: save)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(charger.state != .ready)
+                }
+            } footer: {
+                if turnOn.collides(with: turnOff) {
+                    Text("The port turns on and off at the same time.")
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 340)
+    }
+
+    private func save() {
+        if turnOn != original.turnOn {
+            charger.perform(.setSchedule(group, turnsOn: true, turnOn))
+        }
+        if turnOff != original.turnOff {
+            charger.perform(.setSchedule(group, turnsOn: false, turnOff))
+        }
+        dismiss()
+    }
+}
+
+private struct ScheduleSection: View {
+    let title: String
+    @Binding var schedule: Schedule
+
+    var body: some View {
+        Section {
+            Toggle(title, isOn: $schedule.isOn)
+            if schedule.isOn {
+                DatePicker("Time", selection: $schedule.time, displayedComponents: .hourAndMinute)
+                HStack(spacing: 4) {
+                    ForEach(Schedule.week, id: \.self) { day in
+                        Toggle(Schedule.name(of: day), isOn: $schedule[repeatsOn: day])
+                            .toggleStyle(.button)
+                    }
+                }
+            }
+        } footer: {
+            if schedule.isOn, schedule.days == 0 {
+                Text("Happens once, as no day is chosen.")
+            }
+        }
+    }
+}
+
+extension Schedule {
+    /// The days as the charger counts them, in the order the user is used to.
+    static var week: [Int] {
+        (0..<7).map { (Calendar.current.firstWeekday + 5 + $0) % 7 }
+    }
+
+    static func name(of day: Int) -> String {
+        Calendar.current.shortStandaloneWeekdaySymbols[(day + 1) % 7]
+    }
+
+    static func unset(hour: UInt8) -> Schedule {
+        Schedule(isOn: false, hour: hour, minute: 0, days: 0)
+    }
+
+    subscript(repeatsOn day: Int) -> Bool {
+        get { days & 1 << day != 0 }
+        set { days = newValue ? days | 1 << day : days & ~(1 << day) }
+    }
+
+    func collides(with other: Schedule) -> Bool {
+        isOn && other.isOn && hour == other.hour && minute == other.minute
+            && (days & other.days != 0 || days == 0 || other.days == 0)
+    }
+
+    /// The time on a day without a change to or from daylight saving time.
+    var time: Date {
+        get {
+            let parts = DateComponents(year: 2001, month: 1, day: 1,
+                                       hour: Int(hour), minute: Int(minute))
+            return Calendar.current.date(from: parts) ?? .distantPast
+        }
+        set {
+            let parts = Calendar.current.dateComponents([.hour, .minute], from: newValue)
+            hour = UInt8(clamping: parts.hour ?? 0)
+            minute = UInt8(clamping: parts.minute ?? 0)
+        }
+    }
+
+    var summary: String {
+        let chosen = Self.week.filter { self[repeatsOn: $0] }.map(Self.name)
+        let repeats = switch chosen.count {
+        case 0: "once"
+        case 7: "every day"
+        default: chosen.formatted(.list(type: .and, width: .narrow))
+        }
+        return "\(time.formatted(date: .omitted, time: .shortened)), \(repeats)"
+    }
+}

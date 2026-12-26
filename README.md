@@ -1,0 +1,162 @@
+<h1 align="center">
+  <br>
+  <img src="icons/icon.svg" width="128" height="128" alt="Anker Power icon">
+  <br>
+  Anker Power
+  <br>
+</h1>
+
+<p align="center">
+  <b>Native macOS app for the Anker Prime 250 W charger</b>
+  <br>
+  <sub>Shows what every port delivers and changes the settings of the charger, directly over Bluetooth.</sub>
+</p>
+
+<p align="center">
+  <a href="https://github.com/renaudallard/anker-power/releases/latest"><img src="https://img.shields.io/github/v/release/renaudallard/anker-power?label=download&style=flat-square" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/macOS-26.0%2B-blue?style=flat-square" alt="macOS 26.0+">
+  <img src="https://img.shields.io/badge/arch-arm64%20%7C%20x86__64-orange?style=flat-square" alt="arm64 | x86_64">
+  <img src="https://img.shields.io/github/license/renaudallard/anker-power?style=flat-square" alt="License">
+</p>
+
+---
+
+This is an unofficial project. It is not made, endorsed or supported by Anker.
+
+It only works with the **Anker Prime Charger, 250 W, 6 ports, GaN** (model A2345),
+in the version sold outside mainland China.
+
+## Features
+
+- **Live readings** - power, voltage and current of each port, with the total in the menu bar
+- **Port switches** - turn USB-C ports on and off one by one, and the two USB-A ports together
+- **Timer and schedule** - turn a port off after a while, or on and off at set times
+- **CPU temperature** - turn chosen ports on and off by the temperature of your Mac, for a
+  fan or to stop charging when it gets hot
+- **Charging modes** - automatic, port priority, dual laptop, low power or your own limits
+- **Compatibility** - the "Maximum compatibility" and "Identify devices" switches
+- **Display** - brightness, screen timeout, clock format and direction of the dial
+- **No account** - talks to the charger over Bluetooth only, no cloud and no Wi-Fi needed
+
+Themes, pictures and firmware updates are left to the original app.
+
+## Install
+
+Download the DMG for your Mac from the
+[latest release](https://github.com/renaudallard/anker-power/releases/latest),
+arm64 for Apple silicon or x86_64 for Intel, and drag the app to Applications.
+
+The app is not notarized. macOS blocks it the first time you open it. Go to
+**System Settings > Privacy & Security** and click **Open Anyway**.
+
+## Usage
+
+1. Open the app and allow it to use Bluetooth.
+2. Choose your charger, which is listed as `A2345_` and four characters.
+3. Press the dial when the charger asks for it. It remembers your Mac afterwards.
+
+The app connects to the same charger by itself from then on. It stays in the menu
+bar when you close the window.
+
+If the charger does not show up, close the Anker app on your phone, as the charger
+may be busy with it.
+
+All ports lose power for a few seconds when the charging mode or the limits change.
+The app asks before it does that.
+
+### Ports and CPU temperature
+
+The Temperature tab has a switch for each port and two temperatures, one to turn the
+port on and one to turn it off. Nothing happens until you choose two different ones.
+On at 75 °C and off at 60 °C suits a fan. The other way round, the port turns off when
+the Mac gets hot. Between the two the port stays as it is.
+
+This works while the app runs, the Mac is awake and the charger is connected. A rule goes
+before the port switch, the timer and the schedule, and only counts for the charger you
+made it for. The port stays as it is when you turn the rule off or quit the app.
+
+## Status
+
+This is a first version. The code that talks to the charger was tested with
+firmware 2.1.1.6, from a Linux machine: connecting, the status and the live
+readings. The app itself and the commands that change settings were not tried
+on a charger yet, and reading the CPU temperature was not tried on a real Mac.
+
+## Build from source
+
+Needs Xcode 26 or newer.
+
+```sh
+sh build-app.sh              # arm64 app bundle (default)
+sh build-app.sh x86_64       # x86_64 app bundle
+swift test                   # run the tests
+```
+
+## How it works
+
+| Component | Details |
+|---|---|
+| **Connection** | CoreBluetooth, one connection at a time. Reconnects when the charger comes back in reach, and waits longer after each failed attempt, up to about a minute. |
+| **Encryption** | P-256 key exchange, then AES-128-GCM, with CryptoKit. The charger asks for a press on the dial before it accepts a new client. |
+| **Readings** | The charger sends live values about once a second for ten seconds, so the app asks again every eight. |
+| **Settings** | Stored on the charger. The app reads them every eight seconds and after every change, also when it was made on the charger or the phone. |
+| **CPU temperature** | Read every five seconds from the sensors of the processor, while a rule is on or the tab is open. The average of six readings counts, and a port switches at most once a minute. macOS has no public interface for these sensors, so a new Mac may not work. |
+| **Ownership** | The app never sends the messages that link the charger to an Anker account or reset it. |
+
+## Project structure
+
+```
+Sources/ChargerKit/
+    Frame.swift          Packets and fragments
+    Fields.swift         Values inside a message
+    SessionCipher.swift  Encryption of messages
+    Session.swift        Handshake and messages of one connection
+    Clock.swift          Time and time zone for the charger
+    Command.swift        What the app can ask of the charger
+    Report.swift         What messages from the charger mean
+    Status.swift         Ports and settings of the charger
+    Radio.swift          What is needed from Bluetooth
+    Charger.swift        Connection state for the user interface
+    Thermostat.swift     Switching ports by temperature
+Sources/SMC/
+    smc.c                CPU temperature from the sensors of the Mac
+Sources/AnkerPower/
+    AnkerPowerApp.swift  Window and menu bar
+    BluetoothRadio.swift CoreBluetooth connection
+    ContentView.swift    Tabs, or the connection screen
+    ConnectionView.swift Choosing and connecting to a charger
+    PortsView.swift      Readings and switches
+    TimesView.swift      Timer and schedule
+    ChargingView.swift   Charging mode, limits and priority
+    TemperatureView.swift Ports that follow the CPU temperature
+    CPUThermometer.swift The CPU temperature for the thermostat
+    DisplayView.swift    Display and dial
+    PortIcon.swift       Drawings of the USB-C and USB-A sockets
+    Labels.swift         Names and units
+    Info.plist           App bundle metadata
+icons/
+    AppIcon.icon         Layered icon for macOS 26, opens in Icon Composer
+    AppIcon.iconset      Classic icon in all sizes
+    icon.svg             Source of the classic icon
+    icon-small.svg       Simpler drawing for 16 and 32 pixels
+    render.sh            Draws the classic sizes again, needs ImageMagick
+```
+
+## Credits
+
+The protocol was worked out from the original Android app and checked against a
+charger. These projects helped a lot:
+
+- [didim99/anker-prime-driver](https://github.com/didim99/anker-prime-driver)
+- [Max-src/ha-anker-prime-charger](https://github.com/Max-src/ha-anker-prime-charger)
+- [flip-dots/SolixBLE](https://github.com/flip-dots/SolixBLE)
+
+Which sensors belong to the processor comes from
+[vladkens/macmon](https://github.com/vladkens/macmon) and
+[exelban/stats](https://github.com/exelban/stats).
+
+Anker and Anker Prime are trademarks of Anker Innovations.
+
+## License
+
+BSD 2-Clause. See [LICENSE](LICENSE).

@@ -1,0 +1,174 @@
+/*
+ * Copyright (c) 2026 Renaud Allard <renaud@allard.it>
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+ */
+
+import AppKit
+import ChargerKit
+import SwiftUI
+
+/// Shown until the charger has told its status.
+struct ConnectionView: View {
+    private static let privacySettings =
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth"
+
+    @Environment(Charger.self) private var charger
+    let state: Charger.State
+    let found: [FoundCharger]
+    let isUnstable: Bool
+
+    var body: some View {
+        switch state {
+        case .off(let problem):
+            off(problem)
+        case .choosing:
+            choice
+        case .waiting:
+            progress("Looking for your charger", isUnstable
+                ? "The connection keeps breaking. Move the Mac closer to the charger."
+                : """
+                  If it is nearby but does not show up, close the Anker app on your phone. \
+                  The charger may be busy with it.
+                  """)
+        case .connecting:
+            progress("Connecting", "")
+        case .confirming(let end):
+            confirmation(until: end)
+        case .ready:
+            progress("Reading the status", "")
+        case .failed(let failure):
+            failed(failure)
+        }
+    }
+
+    private func off(_ problem: RadioProblem) -> some View {
+        ContentUnavailableView {
+            Label(problem.title, systemImage: "antenna.radiowaves.left.and.right.slash")
+        } description: {
+            Text(problem.advice)
+        } actions: {
+            if problem == .notAllowed, let settings = URL(string: Self.privacySettings) {
+                Button("Open System Settings") { NSWorkspace.shared.open(settings) }
+            }
+        }
+    }
+
+    private var choice: some View {
+        ContentUnavailableView {
+            Label("Choose your charger", systemImage: "powerplug")
+        } description: {
+            Text("""
+                Chargers in reach appear here. If yours does not, close the Anker app on your \
+                phone, as the charger may be busy with it.
+                """)
+        } actions: {
+            ForEach(found) { charger in
+                Button(charger.name) { self.charger.choose(charger) }
+                    .buttonStyle(.borderedProminent)
+            }
+            ProgressView().controlSize(.small)
+        }
+    }
+
+    private func progress(_ title: String, _ advice: String) -> some View {
+        ContentUnavailableView {
+            VStack(spacing: 16) {
+                ProgressView()
+                Text(title)
+            }
+        } description: {
+            Text(advice)
+        } actions: {
+            AnotherChargerButton()
+        }
+    }
+
+    private func confirmation(until end: Date) -> some View {
+        ContentUnavailableView {
+            Label("Press the dial on the charger", systemImage: "dial.low")
+        } description: {
+            Text("This is only needed the first time.")
+            Text(timerInterval: .distantPast...end, showsHours: false)
+                .font(.title)
+                .monospacedDigit()
+        } actions: {
+            AnotherChargerButton()
+        }
+    }
+
+    private func failed(_ failure: Charger.Failure) -> some View {
+        ContentUnavailableView {
+            Label(failure.title, systemImage: "exclamationmark.triangle")
+        } description: {
+            Text(failure.advice)
+        } actions: {
+            Button("Try Again") { charger.start() }
+                .buttonStyle(.borderedProminent)
+            AnotherChargerButton()
+        }
+    }
+}
+
+extension RadioProblem {
+    fileprivate var title: String {
+        switch self {
+        case .notReady: "Waiting for Bluetooth"
+        case .off: "Bluetooth is off"
+        case .notAllowed: "Bluetooth is not allowed"
+        case .unsupported: "Bluetooth is not available"
+        }
+    }
+
+    fileprivate var advice: String {
+        switch self {
+        case .notReady: "Allow Anker Power to use it if macOS asks you."
+        case .off: "Turn it on to connect to the charger."
+        case .notAllowed: "Allow Anker Power to use Bluetooth in the privacy settings."
+        case .unsupported: "This Mac cannot connect to the charger."
+        }
+    }
+}
+
+extension Charger.Failure {
+    fileprivate var title: String {
+        switch self {
+        case .notConfirmed: "The charger did not accept this Mac"
+        case .notUnderstood: "The charger gave an unexpected answer"
+        }
+    }
+
+    fileprivate var advice: String {
+        switch self {
+        case .notConfirmed: "Try again and press the dial when asked."
+        case .notUnderstood: "Its firmware may be too new or too old for this program."
+        }
+    }
+}
+
+struct AnotherChargerButton: View {
+    @Environment(Charger.self) private var charger
+
+    var body: some View {
+        Button("Use Another Charger") { charger.forget() }
+    }
+}

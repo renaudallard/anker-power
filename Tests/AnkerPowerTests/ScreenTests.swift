@@ -1,0 +1,205 @@
+/*
+ * Copyright (c) 2026 Renaud Allard <renaud@allard.it>
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+ */
+
+import AppKit
+import Foundation
+import SwiftUI
+import Testing
+@testable import AnkerPower
+@testable import ChargerKit
+
+/// Draws the screens, and keeps the pictures if SCREENS names a folder.
+@MainActor @Suite struct ScreenTests {
+    private final class NoRadio: Radio {
+        var listener: ((RadioEvent) -> Void)?
+        func search() {}
+        func connect(to id: UUID) -> Bool { true }
+        func send(_ packet: [UInt8]) {}
+        func disconnect() {}
+    }
+
+    private struct NoThermometer: Thermometer {
+        func temperature() async -> Double? { nil }
+    }
+
+    private static let answer: [(tag: UInt8, value: [UInt8])] = [
+        (0xa2, [0x44, 0x08]), (0xa3, [0, 0]),
+        (0xa4, [1, 0x20, 0x4e, 0xe0, 0x0e, 0x00, 0x1e]),
+        (0xa5, [1, 0x28, 0x23, 0xd0, 0x07, 0x08, 0x07]),
+        (0xa6, [0, 0, 0, 0, 0, 0, 0]), (0xa7, [0, 0, 0, 0, 0, 0, 0]),
+        (0xa8, [1, 0x88, 0x13, 0xf4, 0x01, 0xfa, 0x00]), (0xa9, [0, 0, 0, 0, 0, 0, 0]),
+        (0xaa, [1, 0xff, 12, 0, 0, 0xff, 12, 0, 0, 0] + [0, 0, 0, 0, 0, 0, 0, 0, 2]),
+        (0xab, [1, 1, 7, 30, 0x1f, 1, 22, 0, 0x7f, 1] + [0x10, 0x0e, 0, 0, 0x20, 0x03, 0, 0, 1]),
+        (0xac, [0, 0xff, 12, 0, 0, 0xff, 12, 0, 0, 0] + [0, 0, 0, 0, 0, 0, 0, 0, 1]),
+        (0xad, [1, 0xff, 12, 0, 0, 0xff, 12, 0, 0, 0] + [0, 0, 0, 0, 0, 0, 0, 0, 1]),
+        (0xae, [1, 0xff, 12, 0, 0, 0xff, 12, 0, 0, 0] + [0, 0, 0, 0, 0, 0, 0, 0, 1]),
+        (0xb0, [2]), (0xb1, [5]), (0xb2, [0, 0]), (0xb3, [60]), (0xb4, [0]), (0xb5, [1]),
+        (0xb7, [0xff, 0x06]), (0xb8, [1, 0, 70, 65, 45, 45, 24]),
+        (0xba, [0x3b, 0, 0, 0x3b, 0, 0, 0x3b, 0, 0, 0x3b, 0, 0]), (0xbb, [1]),
+        (0xbd, [0xac, 0x05, 0, 0, 0xe8, 0x04, 0, 0]
+            + [0xfa, 0xff, 0xfb, 0xff, 0xfa, 0xff, 0xfb, 0xff]),
+        (0xbf, [1]),
+    ]
+
+    private func status(mode: ChargingMode = .automatic) throws -> ChargerStatus {
+        var writer = FieldWriter()
+        for (tag, value) in Self.answer {
+            writer.typed(tag, value)
+        }
+        let fields = try #require(Fields([0] + writer.bytes))
+        var status = try #require(ChargerStatus(fields))
+        status.apply(.setMode(mode))
+        return status
+    }
+
+    private func draw(_ name: String, height: CGFloat = 620, thermostat: Thermostat? = nil,
+                      _ view: some View) async throws {
+        let charger = Charger(radio: NoRadio())
+        let host = NSHostingView(rootView: view
+            .environment(charger)
+            .environment(thermostat ?? Thermostat(charger: charger) { NoThermometer() }))
+        _ = NSApplication.shared
+        host.frame = NSRect(x: 0, y: 0, width: 480, height: height)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered,
+                              defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(300))
+        let picture = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: picture)
+        window.close()
+        let png = try #require(picture.representation(using: .png, properties: [:]))
+        if let folder = ProcessInfo.processInfo.environment["SCREENS"] {
+            try png.write(to: URL(filePath: folder).appending(path: "\(name).png"))
+        }
+    }
+
+    @Test func drawsWindow() async throws {
+        try await draw("window-start", ContentView())
+        try await draw("window", StatusView(status: try status()))
+    }
+
+    @Test func drawsPorts() async throws {
+        try await draw("ports", PortsView(status: try status()))
+    }
+
+    @Test func drawsTimes() async throws {
+        let control = try #require(try status().controls[.c2])
+        try await draw("times", TimesView(group: .c2, control: control))
+    }
+
+    @Test(arguments: ChargingMode.allCases)
+    func drawsCharging(_ mode: ChargingMode) async throws {
+        try await draw("charging-\(mode)", ChargingView(status: try status(mode: mode)))
+    }
+
+    @Test func drawsTemperature() async throws {
+        let suite = "ScreenTests-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        defaults.set(UUID().uuidString, forKey: "charger")
+        let charger = Charger(radio: NoRadio(), defaults: defaults, timing: Charger.Timing())
+        let thermostat = Thermostat(charger: charger, defaults: defaults,
+                                    timing: Thermostat.Timing()) { CPUThermometer() }
+        thermostat.set(TemperatureRule(isOn: true, turnOnAt: 75, turnOffAt: 60), for: .c4)
+        thermostat.set(TemperatureRule(isOn: true), for: .c3)
+        thermostat.set(TemperatureRule(isOn: true, turnOnAt: 55, turnOffAt: 85), for: .a)
+        #expect(thermostat.rule(for: .a).turnOffAt == 85)
+        try await draw("temperature", thermostat: thermostat, TemperatureView())
+        try await draw("ports-temperature", thermostat: thermostat, PortsView(status: try status()))
+    }
+
+    /// Virtual machines have no sensors.
+    @Test func readsTemperatureOrNothing() async {
+        let thermometer = CPUThermometer()
+        for _ in 0..<3 {
+            if let temperature = await thermometer.temperature() {
+                #expect((10...150).contains(temperature))
+            }
+        }
+    }
+
+    @Test func drawsDisplay() async throws {
+        try await draw("display", DisplayView(status: try status()))
+    }
+
+    @Test(arguments: [
+        ("off", Charger.State.off(.off)), ("not-allowed", .off(.notAllowed)),
+        ("choosing", .choosing), ("waiting", .waiting), ("connecting", .connecting),
+        ("confirming", .confirming(until: .now + 30)), ("late", .confirming(until: .now - 5)),
+        ("not-confirmed", .failed(.notConfirmed)), ("not-understood", .failed(.notUnderstood)),
+        ("not-ready", .off(.notReady)),
+    ])
+    func drawsConnection(_ name: String, _ state: Charger.State) async throws {
+        try await draw("connection-\(name)", height: 480, ConnectionView(
+            state: state, found: [FoundCharger(id: UUID(), name: "A2345_TEST")],
+            isUnstable: false))
+    }
+
+    @Test func drawsUnstableConnection() async throws {
+        try await draw("connection-unstable", height: 480,
+                 ConnectionView(state: .waiting, found: [], isUnstable: true))
+    }
+}
+
+@Suite struct ScheduleTests {
+    @Test func countsDaysFromMonday() {
+        #expect(Set(Schedule.week) == Set(0..<7))
+        #expect(Schedule.name(of: 0) == Calendar.current.shortStandaloneWeekdaySymbols[1])
+        #expect(Schedule.name(of: 6) == Calendar.current.shortStandaloneWeekdaySymbols[0])
+        var schedule = Schedule.unset(hour: 7)
+        schedule[repeatsOn: 0] = true
+        schedule[repeatsOn: 6] = true
+        #expect(schedule.days == 0x41)
+        schedule[repeatsOn: 0] = false
+        #expect(schedule.days == 0x40)
+    }
+
+    @Test func findsCollisions() {
+        let weekdays = Schedule(isOn: true, hour: 7, minute: 30, days: 0x1f)
+        var other = Schedule(isOn: true, hour: 7, minute: 30, days: 0x60)
+        #expect(!weekdays.collides(with: other))
+        other.days = 0x10
+        #expect(weekdays.collides(with: other))
+        other.days = 0
+        #expect(weekdays.collides(with: other))
+        other.isOn = false
+        #expect(!weekdays.collides(with: other))
+        #expect(!weekdays.collides(with: Schedule(isOn: true, hour: 7, minute: 31, days: 0x1f)))
+    }
+
+    @Test func keepsTime() {
+        var schedule = Schedule.unset(hour: 7)
+        for hour: UInt8 in 0..<24 {
+            for minute: UInt8 in 0..<60 {
+                let source = Schedule(isOn: true, hour: hour, minute: minute, days: 0)
+                schedule.time = source.time
+                #expect(schedule.hour == hour)
+                #expect(schedule.minute == minute)
+            }
+        }
+    }
+}
