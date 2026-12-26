@@ -89,7 +89,7 @@ struct TimesView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 340)
+        .frame(width: 420)
     }
 
     private func save() {
@@ -118,6 +118,7 @@ private struct ScheduleSection: View {
                             .toggleStyle(.button)
                     }
                 }
+                .fixedSize()
             }
         } footer: {
             if schedule.isOn, schedule.days == 0 {
