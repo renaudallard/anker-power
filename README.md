@@ -29,6 +29,8 @@ in the version sold outside mainland China.
 ## Features
 
 - **Live readings** - power, voltage and current of each port, with the total in the menu bar
+- **Power history** - the power of the last 24 hours and the energy per day or month, for
+  each USB-C port and the two USB-A ports together
 - **Port switches** - turn USB-C ports on and off one by one, and the two USB-A ports together
 - **Timer and schedule** - turn a port off after a while, or on and off at set times
 - **CPU temperature** - turn chosen ports on and off by the temperature of your Mac, for a
@@ -65,6 +67,16 @@ may be busy with it.
 All ports lose power for a few seconds when the charging mode or the limits change.
 The app asks before it does that.
 
+### Power history
+
+Open it with the chart button at the top of the window, or from the menu bar. It shows the average
+power for every ten minutes of the last 24 hours, or the energy for each of the last 7 or 30
+days and 12 months. Point at a bar to see its values.
+
+The charger keeps no history itself. The app adds up the readings, so it only counts while
+it runs, the Mac is awake and the charger is connected. This is what your devices get, the
+charger draws a bit more from the wall.
+
 ### Ports and CPU temperature
 
 The Temperature tab has a switch for each port and two temperatures, one to turn the
@@ -80,8 +92,9 @@ made it for. The port stays as it is when you turn the rule off or quit the app.
 
 This is a first version. The code that talks to the charger was tested with
 firmware 2.1.1.6, from a Linux machine: connecting, the status and the live
-readings. The app itself and the commands that change settings were not tried
-on a charger yet, and reading the CPU temperature was not tried on a real Mac.
+readings. The app itself, the power history and the commands that change settings
+were not tried on a charger yet, and reading the CPU temperature was not tried on a
+real Mac.
 
 ## Build from source
 
@@ -101,6 +114,7 @@ swift test                   # run the tests
 | **Encryption** | P-256 key exchange, then AES-128-GCM, with CryptoKit. The charger asks for a press on the dial before it accepts a new client. |
 | **Readings** | The charger sends live values about once a second for ten seconds, so the app asks again every eight. |
 | **Settings** | Stored on the charger. The app reads them every eight seconds and after every change, also when it was made on the charger or the phone. |
+| **Power history** | Kept on the Mac only, in `~/Library/Application Support/com.renaudallard.anker-power/history.json`. Saved every five minutes while the charger is connected, and when you quit. A file it cannot read is kept under another name. Daily totals stay until you quit the app and delete the file. |
 | **CPU temperature** | Read every five seconds from the sensors of the processor, while a rule is on or the tab is open. The average of six readings counts, and a port switches at most once a minute. macOS has no public interface for these sensors, so a new Mac may not work. |
 | **Ownership** | The app never sends the messages that link the charger to an Anker account or reset it. |
 
@@ -119,10 +133,12 @@ Sources/ChargerKit/
     Radio.swift          What is needed from Bluetooth
     Charger.swift        Connection state for the user interface
     Thermostat.swift     Switching ports by temperature
+    PowerLog.swift       Energy per ten minutes and per day
+    History.swift        Recording and saving the energy
 Sources/SMC/
     smc.c                CPU temperature from the sensors of the Mac
 Sources/AnkerPower/
-    AnkerPowerApp.swift  Window and menu bar
+    AnkerPowerApp.swift  Windows and menu bar
     BluetoothRadio.swift CoreBluetooth connection
     ContentView.swift    Tabs, or the connection screen
     ConnectionView.swift Choosing and connecting to a charger
@@ -132,6 +148,7 @@ Sources/AnkerPower/
     TemperatureView.swift Ports that follow the CPU temperature
     CPUThermometer.swift The CPU temperature for the thermostat
     DisplayView.swift    Display and dial
+    HistoryView.swift    Chart of the power and energy
     PortIcon.swift       Drawings of the USB-C and USB-A sockets
     Labels.swift         Names and units
     Info.plist           App bundle metadata

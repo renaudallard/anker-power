@@ -30,17 +30,27 @@ import SwiftUI
 @main
 struct AnkerPowerApp: App {
     static let windowID = "charger"
-    /// Leaves room for all tabs and the menu in the toolbar.
-    static let windowWidth = 600.0
+    static let historyID = "history"
+    /// Leaves room for all tabs, the button and the menu in the toolbar.
+    static let windowWidth = 640.0
 
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var charger: Charger
     @State private var thermostat: Thermostat
+    @State private var history: History
 
     init() {
         let charger = Charger(radio: BluetoothRadio())
         _charger = State(initialValue: charger)
         _thermostat = State(initialValue: Thermostat(charger: charger) { CPUThermometer() })
+        let history = History(charger: charger, file: .applicationSupportDirectory
+            .appending(path: "com.renaudallard.anker-power/history.json"))
+        _history = State(initialValue: history)
+        _ = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: nil
+        ) { _ in
+            MainActor.assumeIsolated { history.save() }
+        }
     }
 
     var body: some Scene {
@@ -48,6 +58,13 @@ struct AnkerPowerApp: App {
             ContentView()
                 .environment(charger)
                 .environment(thermostat)
+        }
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: Self.windowWidth, height: 620)
+
+        Window("Power History", id: Self.historyID) {
+            HistoryView(history: history)
+                .frame(minWidth: 480, minHeight: 480)
         }
         .windowResizability(.contentMinSize)
         .defaultSize(width: Self.windowWidth, height: 620)
@@ -104,11 +121,14 @@ private struct MenuContent: View {
         case nil: EmptyView()
         }
         Divider()
-        Button("Open Anker Power") {
-            openWindow(id: AnkerPowerApp.windowID)
-            NSApplication.shared.activate()
-        }
+        Button("Open Anker Power") { open(AnkerPowerApp.windowID) }
+        Button("Power History") { open(AnkerPowerApp.historyID) }
         Button("Quit") { NSApplication.shared.terminate(nil) }
             .keyboardShortcut("q")
+    }
+
+    private func open(_ window: String) {
+        openWindow(id: window)
+        NSApplication.shared.activate()
     }
 }

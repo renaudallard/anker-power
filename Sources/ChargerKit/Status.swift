@@ -46,6 +46,8 @@ package enum PortGroup: UInt8, CaseIterable, Codable, Sendable {
 
     package var isUSBC: Bool { self != .a }
 
+    package var ports: [ChargerPort] { ChargerPort.allCases.filter { $0.group == self } }
+
     /// The limits the custom mode accepts, where zero turns the port off.
     package var allowedWatts: [Int] {
         [0] + (isUSBC ? Array(15...maximumWatts) : [15, maximumWatts])
@@ -230,6 +232,10 @@ package struct ChargerStatus: Equatable, Sendable {
     package private(set) var identifiesDevices: Bool?
 
     package var watts: Double { readings.values.reduce(0) { $0 + $1.watts } }
+
+    package func watts(of group: PortGroup) -> Double {
+        group.ports.reduce(0) { $0 + (readings[$1]?.watts ?? 0) }
+    }
 
     /// Reads the answer to a status request.
     init?(_ fields: Fields) {

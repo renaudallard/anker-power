@@ -88,6 +88,8 @@ import Observation
     package private(set) var status: ChargerStatus?
     /// The user interface clears this once the user knows.
     package var trouble: Trouble?
+    /// Hears of all new readings of the ports.
+    @ObservationIgnored package var listener: ((UUID, ChargerStatus) -> Void)?
 
     /// How often the connection got lost since it was last of use.
     private var failures = 0
@@ -271,11 +273,13 @@ import Observation
             memory?.cancel()
             memory = nil
             watch(for: timing.silence)
+            tellReadings()
         case .badStatus:
             if status == nil { fail(.notUnderstood) }
         case .live(let fields):
             status?.update(live: fields)
             failures = 0
+            tellReadings()
         case .accepted:
             if let request { confirmed?.apply(request.command) }
             readStatusSoon()
@@ -285,6 +289,10 @@ import Observation
         case .changed:
             readStatusSoon()
         }
+    }
+
+    private func tellReadings() {
+        if let target, let status { listener?(target, status) }
     }
 
     /// The charger deals with requests in order, so a status also settles all

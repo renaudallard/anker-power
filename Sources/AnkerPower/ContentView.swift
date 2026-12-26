@@ -36,6 +36,7 @@ struct ContentView: View {
             } else {
                 ConnectionView(state: charger.state, found: charger.found,
                                isUnstable: charger.isUnstable)
+                    .toolbar { HistoryButton() }
             }
         }
         .frame(minWidth: AnkerPowerApp.windowWidth, minHeight: 480)
@@ -74,6 +75,7 @@ struct StatusView: View {
             .disabled(status.isUpdating || !isConnected)
         }
         .toolbar {
+            HistoryButton()
             Menu("Charger", systemImage: "ellipsis") {
                 Text("Firmware \(status.firmware)")
                 AnotherChargerButton()

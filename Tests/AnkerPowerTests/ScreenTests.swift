@@ -148,6 +148,49 @@ import Testing
         }
     }
 
+    /// A laptop on some hours of most days, and a phone every night.
+    private func log(until now: Date) -> PowerLog {
+        var log = PowerLog()
+        for step in stride(from: 400 * 144, through: 0, by: -1) {
+            let date = now - Double(step) * 600
+            let hour = Calendar.current.component(.hour, from: date)
+            let day = Calendar.current.component(.day, from: date)
+            var watts: [PortGroup: Double] = [:]
+            if (9..<17).contains(hour), day % 7 != 0 { watts[.c1] = 96 / Double(hour % 4 + 1) }
+            if (13..<15).contains(hour) { watts[.c2] = 45 }
+            if hour == 20 { watts[.c3] = 27 }
+            if hour > 21 { watts[.c4] = 18 }
+            if hour < 3 { watts[.a] = 10 }
+            if hour != 6 { log.add(watts, for: 600, at: date) }
+        }
+        return log
+    }
+
+    @Test func drawsHistory() async throws {
+        let now = Date.now
+        let log = log(until: now)
+        for period in HistoryPeriod.allCases {
+            try await draw("history-\(period)", HistoryContent(
+                period: .constant(period), log: log, now: now, canSave: true))
+        }
+        try await draw("history-empty", HistoryContent(
+            period: .constant(.day), log: PowerLog(), now: now, canSave: false))
+        let file = FileManager.default.temporaryDirectory.appending(path: "none-\(UUID())")
+        try await draw("history", HistoryView(
+            history: History(charger: Charger(radio: NoRadio()), file: file)))
+    }
+
+    @Test func namesAmounts() {
+        let style = AmountStyle(unit: "Wh")
+        let point = Locale.current.decimalSeparator ?? "."
+        #expect(style.format(0) == "0\u{a0}Wh")
+        #expect(style.format(0.256) == "0\(point)256\u{a0}Wh")
+        #expect(style.format(97.26) == "97\(point)3\u{a0}Wh")
+        #expect(style.format(999.4) == "999\u{a0}Wh")
+        #expect(style.format(999.6) == "1\u{a0}kWh")
+        #expect(style.format(1234) == "1\(point)23\u{a0}kWh")
+    }
+
     @Test func drawsDisplay() async throws {
         try await draw("display", DisplayView(status: try status()))
     }

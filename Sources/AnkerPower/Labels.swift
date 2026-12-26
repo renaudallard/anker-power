@@ -49,8 +49,6 @@ extension PortGroup {
         case .a: "USB-A"
         }
     }
-
-    var ports: [ChargerPort] { ChargerPort.allCases.filter { $0.group == self } }
 }
 
 extension ChargingMode {
@@ -120,10 +118,6 @@ extension TemperatureRule {
 }
 
 extension ChargerStatus {
-    func watts(of group: PortGroup) -> Double {
-        group.ports.reduce(0) { $0 + (readings[$1]?.watts ?? 0) }
-    }
-
     /// Who made the device on a port, from its USB vendor number.
     func maker(on port: ChargerPort) -> String? {
         switch vendors[port] {
@@ -150,6 +144,50 @@ extension ChargerStatus {
                 "The charger reports a fault on \($0.name)."
             }
     }
+}
+
+extension HistoryPeriod {
+    var name: String {
+        switch self {
+        case .day: "24 Hours"
+        case .week: "7 Days"
+        case .month: "30 Days"
+        case .year: "12 Months"
+        }
+    }
+
+    /// The last 24 hours show how the power changed, the others what it came to.
+    var quantity: String { self == .day ? "Power" : "Energy" }
+    var unit: String { self == .day ? "W" : "Wh" }
+
+    func values(of amount: PowerLog.Amount) -> [PortGroup: Double] {
+        self == .day ? amount.watts : amount.energy
+    }
+
+    /// The name of one bar.
+    func title(of dates: Range<Date>) -> String {
+        switch self {
+        case .day: dates.lowerBound.formatted(date: .omitted, time: .shortened)
+        case .week, .month: dates.lowerBound.formatted(.dateTime.weekday().day().month())
+        case .year: dates.lowerBound.formatted(.dateTime.month(.wide).year())
+        }
+    }
+}
+
+/// Three digits, with a prefix for large amounts.
+struct AmountStyle: FormatStyle {
+    let unit: String
+
+    func format(_ value: Double) -> String {
+        let isLarge = value >= 999.5
+        return (isLarge ? value / 1000 : value)
+            .formatted(.number.precision(.significantDigits(1...3)))
+            + "\u{a0}" + (isLarge ? "k" : "") + unit
+    }
+}
+
+extension FormatStyle where Self == AmountStyle {
+    static func amount(of unit: String) -> AmountStyle { AmountStyle(unit: unit) }
 }
 
 struct UnitStyle: FormatStyle {
