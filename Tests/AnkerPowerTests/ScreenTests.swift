@@ -74,6 +74,9 @@ import Testing
         return status
     }
 
+    /// The same buttons as the real window, as they take room from the tabs.
+    private static let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
+
     private func draw(_ name: String, height: CGFloat = 620, thermostat: Thermostat? = nil,
                       _ view: some View) async throws {
         let charger = Charger(radio: NoRadio())
@@ -81,8 +84,8 @@ import Testing
             .environment(charger)
             .environment(thermostat ?? Thermostat(charger: charger) { NoThermometer() }))
         _ = NSApplication.shared
-        host.frame = NSRect(x: 0, y: 0, width: 480, height: height)
-        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered,
+        host.frame = NSRect(x: 0, y: 0, width: AnkerPowerApp.windowWidth, height: height)
+        let window = NSWindow(contentRect: host.frame, styleMask: Self.style, backing: .buffered,
                               defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host

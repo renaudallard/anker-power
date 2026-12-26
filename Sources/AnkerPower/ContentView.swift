@@ -38,7 +38,7 @@ struct ContentView: View {
                                isUnstable: charger.isUnstable)
             }
         }
-        .frame(minWidth: 420, minHeight: 480)
+        .frame(minWidth: AnkerPowerApp.windowWidth, minHeight: 480)
         .alert("The charger refused the change", isPresented: isTelling(.refused)) {}
         .alert("The connection broke, so the change may not have reached the charger",
                isPresented: isTelling(.lost)) {}

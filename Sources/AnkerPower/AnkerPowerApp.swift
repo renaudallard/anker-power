@@ -30,6 +30,8 @@ import SwiftUI
 @main
 struct AnkerPowerApp: App {
     static let windowID = "charger"
+    /// Leaves room for all tabs and the menu in the toolbar.
+    static let windowWidth = 600.0
 
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var charger: Charger
@@ -48,7 +50,7 @@ struct AnkerPowerApp: App {
                 .environment(thermostat)
         }
         .windowResizability(.contentMinSize)
-        .defaultSize(width: 480, height: 620)
+        .defaultSize(width: Self.windowWidth, height: 620)
 
         MenuBarExtra {
             MenuContent()
