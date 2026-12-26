@@ -42,9 +42,10 @@ Themes, pictures and firmware updates are left to the original app.
 
 ## Install
 
-Download the DMG for your Mac from the
-[latest release](https://github.com/renaudallard/anker-power/releases/latest),
-arm64 for Apple silicon or x86_64 for Intel, and drag the app to Applications.
+Download the DMG from the
+[latest release](https://github.com/renaudallard/anker-power/releases/latest)
+and drag the app to Applications. It is for Macs with Apple silicon. For an Intel Mac,
+[build the app yourself](#build-from-source).
 
 The app is not notarized. macOS blocks it the first time you open it. Go to
 **System Settings > Privacy & Security** and click **Open Anyway**.

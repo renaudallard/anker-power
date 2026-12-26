@@ -30,22 +30,19 @@ jobs:
 
   build:
     runs-on: macos-26
-    strategy:
-      matrix:
-        arch: [arm64, x86_64]
     steps:
       - uses: actions/checkout@v7
 
-      - name: Build disk image (${{ matrix.arch }})
+      - name: Build disk image
         run: |
-          sh build-app.sh ${{ matrix.arch }}
+          sh build-app.sh arm64
           mkdir .build/dmg
           cp -a ".build/Anker Power.app" .build/dmg/
           ln -s /Applications .build/dmg/Applications
           # This fails now and then on GitHub because the disk is busy.
           for pause in 5 20 0; do
             hdiutil create -volname "Anker Power" -srcfolder .build/dmg \
-              -ov -format UDZO .build/anker-power-${{ matrix.arch }}.dmg && exit
+              -ov -format UDZO .build/anker-power-arm64.dmg && exit
             sleep "$pause"
           done
           exit 1
@@ -53,8 +50,8 @@ jobs:
       - name: Upload disk image
         uses: actions/upload-artifact@v7
         with:
-          name: anker-power-${{ matrix.arch }}
-          path: .build/anker-power-${{ matrix.arch }}.dmg
+          name: anker-power-arm64
+          path: .build/anker-power-arm64.dmg
 
   release:
     needs: [test, build]
@@ -65,10 +62,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: anker-power-*
-          merge-multiple: true
+          name: anker-power-arm64
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          files: anker-power-*.dmg
+          files: anker-power-arm64.dmg
