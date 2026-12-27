@@ -167,9 +167,16 @@ extension Int {
 
 extension TemperatureRule {
     var summary: String {
-        turnOnAt > turnOffAt
-            ? "On from \(turnOnAt.degrees), off again at \(turnOffAt.degrees)"
-            : "Off from \(turnOffAt.degrees), on again at \(turnOnAt.degrees)"
+        switch (turnOnAt, turnOffAt) {
+        case (nil, nil): "Choose at least one temperature."
+        case (let on?, nil): "On at \(on.degrees) or more"
+        case (nil, let off?): "Off at \(off.degrees) or more"
+        case (let on?, let off?) where on > off:
+            "On from \(on.degrees), off again at \(off.degrees)"
+        case (let on?, let off?) where on < off:
+            "Off from \(off.degrees), on again at \(on.degrees)"
+        default: "Choose two different temperatures."
+        }
     }
 }
 

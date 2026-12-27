@@ -206,12 +206,25 @@ import Testing
         let charger = Charger(radio: NoRadio(), defaults: defaults, timing: Charger.Timing())
         let thermostat = Thermostat(charger: charger, defaults: defaults,
                                     timing: Thermostat.Timing()) { CPUThermometer() }
+        thermostat.set(TemperatureRule(isOn: true, turnOnAt: nil, turnOffAt: 80), for: .c1)
         thermostat.set(TemperatureRule(isOn: true, turnOnAt: 75, turnOffAt: 60), for: .c4)
         thermostat.set(TemperatureRule(isOn: true), for: .c3)
         thermostat.set(TemperatureRule(isOn: true, turnOnAt: 55, turnOffAt: 85), for: .a)
         #expect(thermostat.rule(for: .a).turnOffAt == 85)
         try await draw("temperature", thermostat: thermostat, TemperatureView())
         try await draw("ports-temperature", thermostat: thermostat, PortsView(status: try status()))
+    }
+
+    @Test(arguments: [
+        (75, 60, "On from 75 °C, off again at 60 °C"),
+        (60, 75, "Off from 75 °C, on again at 60 °C"),
+        (75, nil, "On at 75 °C or more"),
+        (nil, 75, "Off at 75 °C or more"),
+        (70, 70, "Choose two different temperatures."),
+        (nil, nil, "Choose at least one temperature."),
+    ] as [(Int?, Int?, String)])
+    func describesRule(on: Int?, off: Int?, text: String) {
+        #expect(TemperatureRule(isOn: true, turnOnAt: on, turnOffAt: off).summary == text)
     }
 
     /// Virtual machines have no sensors.

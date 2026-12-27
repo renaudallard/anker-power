@@ -37,17 +37,21 @@ package struct TemperatureRule: Codable, Equatable, Sendable {
     package static let choices = Array(stride(from: 30, through: 100, by: 5))
 
     package var isOn = false
-    package var turnOnAt = 70
-    package var turnOffAt = 70
+    /// Nil stands for never.
+    package var turnOnAt: Int? = 70
+    package var turnOffAt: Int? = 70
 
     /// A new rule is not, so it does nothing until the user made a choice.
     package var isValid: Bool { turnOnAt != turnOffAt }
 
-    /// Nil between the two temperatures, where the port stays as it is.
+    /// Nil between the two temperatures, where the port stays as it is. Never
+    /// is below them all, so a single one counts when it gets hot.
     func wantsPower(at temperature: Double) -> Bool? {
         guard isValid else { return nil }
-        if temperature >= Double(max(turnOnAt, turnOffAt)) { return turnOnAt > turnOffAt }
-        if temperature <= Double(min(turnOnAt, turnOffAt)) { return turnOnAt < turnOffAt }
+        let on = turnOnAt ?? .min
+        let off = turnOffAt ?? .min
+        if temperature >= Double(max(on, off)) { return on > off }
+        if temperature <= Double(min(on, off)) { return on < off }
         return nil
     }
 }

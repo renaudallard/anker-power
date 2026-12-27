@@ -155,6 +155,9 @@ port on and one to turn it off. Nothing happens until you choose two different o
 On at 75 °C and off at 60 °C suits a fan. The other way round, the port turns off when
 the Mac gets hot. Between the two the port stays as it is.
 
+Either of them can be Never. The port then only turns off, or only turns on, when the Mac
+gets as hot as the other temperature, and the app does not switch it back.
+
 This works while the app runs, the Mac is awake and the charger is connected. A rule goes
 before the port switch, the timer and the schedule, and only counts for the charger you
 made it for. The port stays as it is when you turn the rule off or quit the app.

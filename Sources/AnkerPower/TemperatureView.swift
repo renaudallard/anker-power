@@ -72,15 +72,16 @@ private struct RuleRows: View {
         if rule.isOn {
             picker("Turn on at", binding(\.turnOnAt))
             picker("Turn off at", binding(\.turnOffAt))
-            Text(rule.isValid ? rule.summary : "Choose two different temperatures.")
+            Text(rule.summary)
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
     }
 
-    private func picker(_ title: String, _ temperature: Binding<Int>) -> some View {
+    private func picker(_ title: String, _ temperature: Binding<Int?>) -> some View {
         Picker(title, selection: temperature) {
-            ForEach(TemperatureRule.choices, id: \.self) { Text($0.degrees) }
+            Text("Never").tag(Int?.none)
+            ForEach(TemperatureRule.choices, id: \.self) { Text($0.degrees).tag(Int?.some($0)) }
         }
     }
 

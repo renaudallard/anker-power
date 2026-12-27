@@ -115,8 +115,11 @@ private actor FakeThermometer: Thermometer {
         (75, 60, 80.0, true), (75, 60, 75, true), (75, 60, 74.9, nil), (75, 60, 60.1, nil),
         (75, 60, 60, false), (75, 60, 20, false), (60, 75, 80, false), (60, 75, 75, false),
         (60, 75, 70, nil), (60, 75, 60, true), (70, 70, 70, nil), (70, 70, 90, nil),
-    ] as [(Int, Int, Double, Bool?)])
-    func decides(on: Int, off: Int, temperature: Double, wanted: Bool?) {
+        (75, nil, 75, true), (75, nil, 74.9, nil), (75, nil, 0, nil),
+        (nil, 75, 75, false), (nil, 75, 74.9, nil), (nil, 75, 0, nil),
+        (nil, nil, 0, nil), (nil, nil, 100, nil),
+    ] as [(Int?, Int?, Double, Bool?)])
+    func decides(on: Int?, off: Int?, temperature: Double, wanted: Bool?) {
         let rule = TemperatureRule(isOn: true, turnOnAt: on, turnOffAt: off)
         #expect(rule.wantsPower(at: temperature) == wanted)
     }
@@ -269,14 +272,25 @@ private actor FakeThermometer: Thermometer {
         #expect(switches.count == isOn)
     }
 
-    @Test func remembersRules() {
-        let rule = TemperatureRule(isOn: true, turnOnAt: 55, turnOffAt: 90)
+    @Test(arguments: [(55, 90), (55, nil), (nil, 90)] as [(Int?, Int?)])
+    func remembersRules(on: Int?, off: Int?) {
+        let rule = TemperatureRule(isOn: true, turnOnAt: on, turnOffAt: off)
         makeThermostat().set(rule, for: .a)
         let next = makeThermostat()
         #expect(next.rule(for: .a) == rule)
         #expect(next.rule(for: .c1) == TemperatureRule())
         defaults.set(Data("nonsense".utf8), forKey: "temperatureRules")
         #expect(makeThermostat().rule(for: .a) == TemperatureRule())
+    }
+
+    /// These always had both temperatures.
+    @Test func readsRulesOfOlderVersions() {
+        let saved = """
+            ["\(radio.nearby.id)", [4, {"isOn": true, "turnOnAt": 55, "turnOffAt": 90}]]
+            """
+        defaults.set(Data(saved.utf8), forKey: "temperatureRules")
+        #expect(makeThermostat().rule(for: .a)
+            == TemperatureRule(isOn: true, turnOnAt: 55, turnOffAt: 90))
     }
 
     @Test func measuresOnlyWhenNeeded() async throws {
