@@ -30,6 +30,8 @@ struct ChargingView: View {
     @Environment(Charger.self) private var charger
     /// Waits for the user to agree, as it interrupts the power.
     @State private var pending: Command?
+    /// The limits while the user changes them.
+    @State private var draft: LimitsDraft?
     let status: ChargerStatus
 
     var body: some View {
@@ -48,7 +50,7 @@ struct ChargingView: View {
                 priority
             }
             if status.mode == .custom, let limits = status.limits {
-                LimitsSection(limits: limits) { pending = .setLimits($0) }
+                LimitsSection(limits: limits, draft: $draft) { pending = .setLimits($0) }
             }
             Section {
                 if let isOn = status.maximumCompatibility {
@@ -83,18 +85,27 @@ struct ChargingView: View {
             }
         }
         .formStyle(.grouped)
+        .onChange(of: status.limits) { before, after in
+            // Follow the charger, unless the user is in the middle of a change.
+            if draft?.limits == before || draft?.limits == after { draft = nil }
+        }
+        .onChange(of: status.mode) { draft = nil }
         .confirmationDialog("Interrupt charging?", isPresented: isAsking, presenting: pending) {
             command in
-            Button("Change") { charger.perform(command) }
+            Button("Change") {
+                // The user can go on editing them if the charger refuses.
+                if command != draft.map({ .setLimits($0.limits) }) { draft = nil }
+                charger.perform(command)
+            }
         } message: { command in
-            Text(Self.warning(about: command))
+            Text(warning(about: command))
         }
     }
 
-    private static func warning(about command: Command) -> String {
+    private func warning(about command: Command) -> String {
         let warning = "All ports lose power for a few seconds when the charger changes this."
-        guard case .setLimits(let limits) = command else { return warning }
-        return warning + " New limits: \(limits.summary)."
+        guard case .setLimits(let new) = command, let old = status.limits else { return warning }
+        return ([warning] + new.changes(from: old)).joined(separator: " ")
     }
 
     private var modes: [ChargingMode] {
@@ -138,85 +149,5 @@ struct ChargingView: View {
                 .disabled(!chosen.contains(group) && chosen.count >= Command.maximumPriorityPorts)
             }
         }
-    }
-}
-
-private struct LimitsSection: View {
-    @State private var draft: CustomLimits
-    private let limits: CustomLimits
-    private let apply: (CustomLimits) -> Void
-
-    init(limits: CustomLimits, apply: @escaping (CustomLimits) -> Void) {
-        self.limits = limits
-        self.apply = apply
-        _draft = State(initialValue: limits)
-    }
-
-    var body: some View {
-        Section("Limits") {
-            ForEach(PortGroup.allCases, id: \.self) { group in
-                LabeledContent {
-                    if group.isUSBC {
-                        slider(for: group)
-                    } else {
-                        choice(for: group)
-                    }
-                } label: {
-                    PortLabel(group: group)
-                }
-            }
-            LabeledContent("Total") {
-                Text("\(draft.total) of \(CustomLimits.maximumTotal) W")
-                    .foregroundStyle(draft.total > CustomLimits.maximumTotal ? .red : .secondary)
-                    .monospacedDigit()
-            }
-            HStack {
-                Spacer()
-                Button("Revert") { draft = limits }
-                    .disabled(draft == limits)
-                Button("Apply") { apply(draft) }
-                    .disabled(draft == limits || !draft.isValid)
-            }
-        }
-        .onChange(of: limits) { before, after in
-            // Follow the charger, unless the user is in the middle of a change.
-            if draft == before { draft = after }
-        }
-    }
-
-    /// The allowed limits have a gap after zero, so this moves over their
-    /// positions.
-    private func slider(for group: PortGroup) -> some View {
-        let choices = group.allowedWatts
-        let watts = draft.watts[group] ?? 0
-        let position = Binding {
-            Double(choices.lastIndex { $0 <= watts } ?? 0)
-        } set: {
-            let choice = choices[min(max(Int($0.rounded()), 0), choices.count - 1)]
-            draft.set(choice, for: group, replacing: limits)
-        }
-        return HStack {
-            Slider(value: position, in: 0...Double(choices.count - 1))
-                .frame(minWidth: 160)
-                .accessibilityLabel(group.name)
-            Text(CustomLimits.name(of: watts))
-                .monospacedDigit()
-                .frame(width: 48, alignment: .trailing)
-        }
-    }
-
-    private func choice(for group: PortGroup) -> some View {
-        Picker(group.name, selection: Binding {
-            draft.watts[group] ?? 0
-        } set: {
-            draft.set($0, for: group, replacing: limits)
-        }) {
-            ForEach(group.allowedWatts, id: \.self) { watts in
-                Text(CustomLimits.name(of: watts))
-            }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize()
     }
 }

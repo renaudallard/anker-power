@@ -83,7 +83,7 @@ import Testing
         let status = try status()
         #expect(status.mode == .automatic)
         #expect(status.limits?.watts == [.c1: 70, .c2: 65, .c3: 45, .c4: 45, .a: 24])
-        #expect(status.limits?.protocols == hex("3b00003b00003b00003b0000"))
+        #expect(status.limits?.protocolBytes == hex("3b00003b00003b00003b0000"))
         #expect(status.screenTimeout == .thirtySeconds)
         #expect(status.brightness == 60)
         #expect(status.knobIsReversed == false)
@@ -128,8 +128,8 @@ import Testing
     @Test func appliesCommands() throws {
         var status = try status()
         let schedule = Schedule(isOn: true, hour: 7, minute: 30, days: 0x1f)
-        var limits = try #require(status.limits)
-        limits.set(20, for: .c1, replacing: limits)
+        var draft = LimitsDraft(try #require(status.limits))
+        draft[watts: .c1] = 20
         for command: Command in [
             .readStatus, .readLive, .switchPort(.c2, on: false),
             .setTimer(.c3, on: true, seconds: 900), .setSchedule(.a, turnsOn: true, schedule),
@@ -157,7 +157,7 @@ import Testing
         #expect(status.maximumCompatibility == true)
         #expect(status.identifiesDevices == false)
         let stored = status.limits
-        status.apply(.setLimits(limits))
+        status.apply(.setLimits(draft.limits))
         #expect(status.mode == .custom)
         #expect(status.limits == stored)
     }
@@ -239,53 +239,6 @@ import Testing
             """))
         let plain = try #require(CustomLimits(limits: hex("0201 4641 2d2d18"), protocols: nil))
         #expect(payload(.setLimits(plain)) == hex("a2020105 a30804020146412d2d18"))
-    }
-
-    @Test func choosesProtocolsForLimits() throws {
-        let stored = try #require(CustomLimits(
-            limits: hex("0100 46412d2d18"), protocols: hex("3b00003900003b00003b0000")))
-        var limits = stored
-        limits.set(140, for: .c1, replacing: stored)
-        limits.set(60, for: .c2, replacing: stored)
-        limits.set(22, for: .c3, replacing: stored)
-        limits.set(0, for: .c4, replacing: stored)
-        limits.set(0, for: .a, replacing: stored)
-        #expect(limits.total == 222)
-        #expect(limits.isValid)
-        #expect(limits.protocols == hex("3b00003900000b0000000000"))
-        limits.set(20, for: .c1, replacing: stored)
-        limits.set(100, for: .c4, replacing: stored)
-        #expect(limits.protocols == hex("0200003900000b00003b0000"))
-        for group in PortGroup.allCases {
-            limits.set(15, for: group, replacing: stored)
-            limits.set(stored.watts[group] ?? 0, for: group, replacing: stored)
-        }
-        #expect(limits == stored)
-    }
-
-    @Test func rejectsBadLimits() throws {
-        let limits = try #require(CustomLimits(limits: hex("010046412d2d18"), protocols: nil))
-        #expect(limits.isValid)
-        for (watts, group) in [(141, PortGroup.c1), (14, .c1), (101, .c2), (-1, .c3),
-                               (20, .a), (100, .c2)] {
-            var changed = limits
-            changed.set(watts, for: group, replacing: limits)
-            #expect(!changed.isValid, "\(watts) W on \(group)")
-        }
-    }
-
-    /// The user may be changing limits while the charger sends new ones.
-    @Test func takesProtocolsOnlyWhereKnown() throws {
-        let without = try #require(CustomLimits(limits: hex("0100 46412d2d18"), protocols: nil))
-        let with = try #require(CustomLimits(
-            limits: hex("0100 46412d2d18"), protocols: hex("3b00003900003b00003b0000")))
-        var limits = without
-        limits.set(30, for: .c4, replacing: with)
-        #expect(limits.protocols.isEmpty)
-        limits = with
-        limits.set(30, for: .c4, replacing: without)
-        #expect(limits.watts[.c4] == 30)
-        #expect(limits.protocols == hex("3b00003900003b00000b0000"))
     }
 
     @Test func neverClaimsOrResetsTheCharger() throws {

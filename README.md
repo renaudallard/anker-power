@@ -36,6 +36,8 @@ in the version sold outside mainland China.
 - **CPU temperature** - turn chosen ports on and off by the temperature of your Mac, for a
   fan or to stop charging when it gets hot
 - **Charging modes** - automatic, port priority, dual laptop, low power or your own limits
+- **Fast charging protocols** - turn PPS, UFCS and others on or off for each USB-C port in
+  your own limits
 - **Compatibility** - the "Maximum compatibility" and "Identify devices" switches
 - **Display** - brightness, screen timeout, clock format and direction of the dial
 - **Updates** - tells you when there is a new version of this app
@@ -77,6 +79,13 @@ days and 12 months. Point at a bar to see its values.
 The charger keeps no history itself. The app adds up the readings, so it only counts while
 it runs, the Mac is awake and the charger is connected. This is what your devices get, the
 charger draws a bit more from the wall.
+
+### Your own limits
+
+Choose Custom limits in the Charging tab, set the limits and click Apply. The button beside
+a USB-C limit opens the fast charging protocols that port offers. Turning some off can help a
+device that charges slowly. A low limit leaves fewer to choose from, and at most three of
+PD 12 V and the PPS ranges can be on.
 
 ### Ports and CPU temperature
 
@@ -130,6 +139,7 @@ Sources/ChargerKit/
     Session.swift        Handshake and messages of one connection
     Clock.swift          Time and time zone for the charger
     Command.swift        What the app can ask of the charger
+    Limits.swift         Limits and protocols of the custom mode
     Report.swift         What messages from the charger mean
     Status.swift         Ports and settings of the charger
     Radio.swift          What is needed from Bluetooth
@@ -146,7 +156,8 @@ Sources/AnkerPower/
     ConnectionView.swift Choosing and connecting to a charger
     PortsView.swift      Readings and switches
     TimesView.swift      Timer and schedule
-    ChargingView.swift   Charging mode, limits and priority
+    ChargingView.swift   Charging mode and priority
+    LimitsView.swift     Limits and protocols of the custom mode
     TemperatureView.swift Ports that follow the CPU temperature
     CPUThermometer.swift The CPU temperature for the thermostat
     DisplayView.swift    Display and dial

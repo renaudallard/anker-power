@@ -103,6 +103,46 @@ extension CustomLimits {
         PortGroup.allCases.map { "\($0.name) \(Self.name(of: watts[$0] ?? 0))" }
             .joined(separator: ", ")
     }
+
+    /// The limits, and what else is different.
+    func changes(from old: CustomLimits) -> [String] {
+        // A port that is off has none.
+        let ports = PortGroup.allCases.filter {
+            watts[$0] != 0 && old.watts[$0] != 0 && protocols[$0] != old.protocols[$0]
+        }
+        return ["New limits: \(summary)."]
+            + (ports.isEmpty ? [] : ["""
+                Other fast charging protocols on \
+                \(ports.map(\.name).joined(separator: ", ")).
+                """])
+    }
+}
+
+extension ChargingProtocols {
+    var name: String {
+        switch self {
+        case .scp: "SCP"
+        case .ufcs: "UFCS"
+        case .pd12V: "PD 12 V"
+        case .pps11V: "PPS up to 11 V"
+        case .pps16V: "PPS up to 16 V"
+        case .pps21V: "PPS up to 21 V"
+        default: ""
+        }
+    }
+
+    /// From the explanations in the original app.
+    var advice: String {
+        switch self {
+        case .scp: "Huawei devices. Turn it off if an Honor device charges slowly."
+        case .ufcs: "Phones of Chinese brands. Turn it off if an Oppo or Vivo one charges slowly."
+        case .pd12V: "Laptops, portable monitors and car accessories."
+        case .pps11V: "Samsung phones, up to 45 W with a 5 A cable."
+        case .pps16V: "Samsung Galaxy S25 Ultra, up to 3 A."
+        case .pps21V: "Some Oppo, Vivo and Honor devices, up to 100 W with a 5 A cable."
+        default: ""
+        }
+    }
 }
 
 extension Int {

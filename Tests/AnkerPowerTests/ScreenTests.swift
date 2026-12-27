@@ -126,6 +126,26 @@ import Testing
         try await draw("charging-\(mode)", ChargingView(status: try status(mode: mode)))
     }
 
+    @Test func tellsChangesOfLimits() throws {
+        let limits = try #require(try status().limits)
+        var draft = LimitsDraft(limits)
+        #expect(limits.changes(from: limits) == ["New limits: \(limits.summary)."])
+        draft[.scp, .c1] = false
+        draft[watts: .c4] = 20
+        draft[watts: .c3] = 0
+        #expect(draft.limits.changes(from: limits) == [
+            "New limits: \(draft.limits.summary).",
+            "Other fast charging protocols on USB-C 1, USB-C 4.",
+        ])
+    }
+
+    @Test func drawsProtocols() async throws {
+        let limits = try #require(try status().limits)
+        let draft = LimitsDraft(limits)
+        try await draw("protocols", ProtocolsView(group: .c1, draft: .constant(draft)))
+        #expect(ChargingProtocols.all.allSatisfy { !$0.name.isEmpty && !$0.advice.isEmpty })
+    }
+
     @Test func drawsTemperature() async throws {
         let suite = "ScreenTests-\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))

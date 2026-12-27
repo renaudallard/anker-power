@@ -82,11 +82,11 @@ package enum Command: Equatable, Sendable {
             [(0xa2, [group.rawValue]), (0xa3, [turnsOn ? 1 : 0]), (0xa4, schedule.bytes)]
         case .setMode(let mode):
             [(0xa2, [mode.rawValue])]
-        case .setLimits(let limits) where limits.protocols.isEmpty:
+        case .setLimits(let limits) where limits.protocolBytes.isEmpty:
             [(0xa2, [ChargingMode.custom.rawValue]), (0xa3, limits.bytes)]
         case .setLimits(let limits):
             [(0xa2, [ChargingMode.custom.rawValue]), (0xa3, limits.bytes),
-             (0xa4, limits.protocols)]
+             (0xa4, limits.protocolBytes)]
         case .setPriority(let groups):
             [(0xa2, [groups.filter(\.isUSBC).reduce(0) { $0 | 1 << $1.rawValue }])]
         case .setScreenTimeout(let timeout):
