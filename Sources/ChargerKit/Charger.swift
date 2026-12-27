@@ -257,25 +257,32 @@ import Observation
     }
 
     private func poll() {
-        send(.readStatus)
+        readSettings()
         send(.readLive)
+    }
+
+    private func readSettings() {
+        send(.readStatus)
+        send(.readClock)
     }
 
     private func handle(_ report: Report, to request: Request?) {
         switch report {
-        case .status(let status):
+        case .status(var status):
+            status.clock = confirmed?.clock
             confirmed = status
             self.status = status
-            // The charger did not know these yet when it answered.
-            for request in unanswered {
-                self.status?.apply(request.command)
-            }
+            applyUnanswered()
             memory?.cancel()
             memory = nil
             watch(for: timing.silence)
             tellReadings()
         case .badStatus:
             if status == nil { fail(.notUnderstood) }
+        case .clock(let clock):
+            confirmed?.clock = clock
+            status?.clock = clock
+            applyUnanswered()
         case .live(let fields):
             status?.update(live: fields)
             failures = 0
@@ -288,6 +295,13 @@ import Observation
             readStatusSoon()
         case .changed:
             readStatusSoon()
+        }
+    }
+
+    /// The charger did not know these yet when it answered.
+    private func applyUnanswered() {
+        for request in unanswered {
+            status?.apply(request.command)
         }
     }
 
@@ -313,7 +327,7 @@ import Observation
             try? await Task.sleep(for: timing.refresh)
             guard !Task.isCancelled else { return }
             self?.refresh = nil
-            self?.send(.readStatus)
+            self?.readSettings()
         }
     }
 

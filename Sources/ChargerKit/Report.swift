@@ -29,6 +29,8 @@ enum Report: Equatable {
     /// The answer to a status request makes no sense.
     case badStatus
     case live(Fields)
+    /// Nil if the charger has none, or one unknown here.
+    case clock(ClockDisplay?)
     case accepted
     case refused
     /// Something was changed on the charger itself or by another client.
@@ -44,6 +46,8 @@ enum Report: Equatable {
             self = ChargerStatus(fields).map(Report.status) ?? .badStatus
         case Command.readLive.message where isAnswer:
             return nil
+        case Command.readClock.message where isAnswer:
+            self = .clock(isAccepted ? ClockDisplay(fields) : nil)
         case _ where isAnswer:
             self = isAccepted ? .accepted : .refused
         case 0x303:

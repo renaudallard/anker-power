@@ -260,7 +260,13 @@ import Testing
     }
 
     @Test func drawsDisplay() async throws {
-        try await draw("display", DisplayView(status: try status()))
+        var status = try status()
+        try await draw("display", DisplayView(status: status))
+        for (name, flags) in [("off", 0x00), ("style", 0xc2), ("ankers", 0x83)] {
+            let fields = Fields([0, 0xa2, 2, 1, UInt8(flags)])
+            status.clock = ClockDisplay(try #require(fields))
+            try await draw("display-\(name)", DisplayView(status: status))
+        }
     }
 
     @Test(arguments: [

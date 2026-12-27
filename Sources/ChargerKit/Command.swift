@@ -31,6 +31,7 @@ package enum Command: Equatable, Sendable {
     case readStatus
     /// Asks for live readings, which then arrive for ten seconds.
     case readLive
+    case readClock
     case switchPort(PortGroup, on: Bool)
     /// Turns the port off after this time.
     case setTimer(PortGroup, on: Bool, seconds: UInt32)
@@ -45,17 +46,23 @@ package enum Command: Equatable, Sendable {
     case setBrightness(Int)
     case setKnobReversed(Bool)
     case set24Hours(Bool)
+    /// The charger has no message for only one of these.
+    case setClock(isOn: Bool, ClockFace)
+    case setHolidayPictures(Bool)
     case setMaximumCompatibility(Bool)
     case setIdentification(Bool)
 
     package static let brightnessRange = 20...100
     package static let brightnessStep = 5
     package static let maximumPriorityPorts = 2
+    /// The color of the time on the clock.
+    private static let white: [UInt8] = [0xff, 0xff, 0xff, 0xff]
 
     var message: UInt16 {
         switch self {
         case .readStatus: 0x200
         case .readLive: 0x20b
+        case .readClock: 0x202
         case .switchPort: 0x207
         case .setTimer: 0x209
         case .setSchedule: 0x208
@@ -65,6 +72,8 @@ package enum Command: Equatable, Sendable {
         case .setBrightness: 0x204
         case .setKnobReversed: 0x20e
         case .set24Hours: 0x210
+        case .setClock: 0x205
+        case .setHolidayPictures: 0x20f
         case .setMaximumCompatibility: 0x214
         case .setIdentification: 0x223
         }
@@ -72,7 +81,7 @@ package enum Command: Equatable, Sendable {
 
     var fields: [(tag: UInt8, value: [UInt8])] {
         switch self {
-        case .readStatus, .readLive:
+        case .readStatus, .readLive, .readClock:
             []
         case .switchPort(let group, let on):
             [(0xa2, [group.rawValue]), (0xa3, [on ? 1 : 0])]
@@ -93,7 +102,11 @@ package enum Command: Equatable, Sendable {
             [(0xa2, [timeout.rawValue])]
         case .setBrightness(let percent):
             [(0xa2, [Self.validBrightness(percent)])]
-        case .setKnobReversed(let on), .set24Hours(let on), .setIdentification(let on):
+        case .setClock(let isOn, let face):
+            [(0xa2, [ClockDisplay.flags(isOn: isOn, face)]), (0xa3, face.id),
+             (0xa4, face.checksum.littleEndianBytes), (0xa5, Self.white), (0xa6, face.address)]
+        case .setKnobReversed(let on), .set24Hours(let on), .setHolidayPictures(let on),
+             .setIdentification(let on):
             [(0xa2, [on ? 1 : 0])]
         case .setMaximumCompatibility(let on):
             [(0xa2, [on ? 0 : 1])]

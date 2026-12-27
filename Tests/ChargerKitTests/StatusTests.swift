@@ -197,6 +197,37 @@ import Testing
     }
 }
 
+@Suite struct ClockDisplayTests {
+    private func clock(_ fields: String) throws -> ClockDisplay? {
+        ClockDisplay(try #require(Fields(hex("00 a10131" + fields))))
+    }
+
+    @Test func readsClock() throws {
+        let picture = try #require(try clock("""
+            a20201c3 a3050344332211 a40300 6869 a5020101 a6020101
+            """))
+        #expect(picture.isOn)
+        #expect(picture.showsHolidays)
+        #expect(picture.face == .ankers(id: 0x11223344, address: Array("hi".utf8)))
+        let own = try #require(try clock("a2020105 a30503ffffffff"))
+        #expect(!own.isOn)
+        #expect(!own.showsHolidays)
+        #expect(own.face == .picture(id: 0xffffffff))
+        #expect(try clock("a2020182 a3050344332211")?.face == .style(2))
+        #expect(try clock("a2020144")?.face == nil)
+        #expect(try clock("a20101") == nil)
+        #expect(try clock("") == nil)
+    }
+
+    @Test(arguments: UInt8.min...UInt8.max) func survivesEveryKind(flags: UInt8) throws {
+        let clock = try clock("a20201" + String(format: "%02x", flags))
+        #expect((clock != nil) == [0, 1, 2, 3, 5].contains(flags & 0x3f))
+        if let clock {
+            #expect(ClockDisplay.flags(isOn: clock.isOn, clock.face) == flags & 0xbf)
+        }
+    }
+}
+
 @Suite struct CommandTests {
     private func payload(_ command: Command) -> [UInt8] {
         var writer = FieldWriter()
@@ -226,6 +257,14 @@ import Testing
         (.setBrightness(64), 0x204, "a202013c"),
         (.setKnobReversed(true), 0x20e, "a2020101"),
         (.set24Hours(false), 0x210, "a2020100"),
+        (.readClock, 0x202, ""),
+        (.setHolidayPictures(true), 0x20f, "a2020101"),
+        (.setClock(isOn: false, .ankers(id: 0x11223344, address: Array("hi".utf8))), 0x205,
+         "a2020103 a3050344332211 a4050300000000 a50503ffffffff a603026869"),
+        (.setClock(isOn: true, .picture(id: 0x04030201)), 0x205, """
+            a2020185 a3050301020304 a4050301020304 a50503ffffffff
+            a61104 00000000000000000000000000000000
+            """),
         (.setMaximumCompatibility(true), 0x214, "a2020100"),
         (.setMaximumCompatibility(false), 0x214, "a2020101"),
         (.setIdentification(true), 0x223, "a2020101"),
@@ -233,6 +272,14 @@ import Testing
     func encodes(_ command: Command, _ message: UInt16, _ expected: String) {
         #expect(command.message == message)
         #expect(payload(command) == hex(expected))
+    }
+
+    @Test(arguments: ["theme1.png", "theme2.png", "theme3.webp"].enumerated().map { ($0, $1) })
+    func encodesStyles(_ number: Int, _ name: String) {
+        let address = Array("assets/img/a2345/icl_a2345_\(name)".utf8)
+        #expect(payload(.setClock(isOn: true, ClockFace.styles[number]))
+            == hex("a20201") + [0x80 + UInt8(number)] + hex("a30104 a4050300000000 a50503ffffffff")
+                + [0xa6, UInt8(address.count + 1), 4] + address)
     }
 
     @Test func encodesLimits() throws {
@@ -255,7 +302,8 @@ import Testing
             .setSchedule(.c1, turnsOn: true, Schedule(isOn: true, hour: 0, minute: 0, days: 0)),
             .setMode(.automatic), .setPriority([]), .setScreenTimeout(.never),
             .setBrightness(20), .setKnobReversed(true), .set24Hours(true),
-            .setMaximumCompatibility(true), .setIdentification(true),
+            .setMaximumCompatibility(true), .setIdentification(true), .readClock,
+            .setClock(isOn: true, .style(0)), .setHolidayPictures(true),
         ]
         #expect(messages.allSatisfy { $0.message != 0x201 && $0.message != 0x20a })
     }

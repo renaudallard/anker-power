@@ -299,6 +299,43 @@ import Testing
         try await wait("no fresh status") { charger.status?.brightness == 60 }
     }
 
+    /// The charger tells about its clock apart from all else.
+    @Test func followsClock() async throws {
+        try await becomeReady()
+        try await wait { charger.status?.clock?.isOn == true }
+        #expect(charger.status?.clock?.face == .style(0))
+        radio.holdsAnswers = true
+        try radio.push(0x30b)
+        try await wait { radio.count(of: .readClock) == 2 }
+        charger.perform(.setClock(isOn: false, .style(1)))
+        charger.perform(.setHolidayPictures(true))
+        for _ in 0..<2 {
+            // The status first, then the clock.
+            radio.releaseAnswer()
+            #expect(charger.status?.clock?.isOn == false)
+            #expect(charger.status?.clock?.face == .style(1))
+            #expect(charger.status?.clock?.showsHolidays == true)
+        }
+        radio.releaseAnswer()
+        #expect(charger.trouble == nil)
+        #expect(charger.status?.clock?.isOn == false)
+        radio.listener?(.disconnected)
+        #expect(charger.trouble == .lost)
+        // The charger only confirmed the first change.
+        #expect(charger.status?.clock?.isOn == false)
+        #expect(charger.status?.clock?.showsHolidays == false)
+    }
+
+    @Test func forgetsClockTheChargerDoesNotHave() async throws {
+        try await becomeReady()
+        try await wait { charger.status?.clock != nil }
+        radio.charger.refused = [Command.readClock.message]
+        try radio.push(0x30b)
+        try await wait { charger.status?.clock == nil }
+        #expect(charger.state == .ready)
+        #expect(charger.trouble == nil)
+    }
+
     @Test func tellsAboutRefusedCommand() async throws {
         try await becomeReady()
         radio.charger.refused = [Command.setBrightness(80).message]
@@ -330,6 +367,7 @@ import Testing
         radio.releaseAnswer()
         #expect(charger.status?.brightness == 80)
         #expect(charger.status?.controls[.c1]?.hasPriority == true)
+        radio.releaseAnswer()
         radio.releaseAnswer()
         #expect(charger.trouble == nil)
         radio.releaseAnswer()

@@ -35,41 +35,52 @@ struct DisplayView: View {
 
     var body: some View {
         Form {
-            if let brightness = status.brightness {
-                Slider(value: Binding { chosen ?? Double(brightness) } set: {
-                    chosen = $0
-                    if !isDragging { setBrightness() }
-                }, in: range, step: Double(Command.brightnessStep)) {
-                    Text("Brightness")
-                } onEditingChanged: {
-                    isDragging = $0
-                    if !isDragging { setBrightness() }
+            Section {
+                settings
+            }
+            if let clock = status.clock {
+                Section("Clock") {
+                    ClockSettings(clock: clock)
                 }
-            }
-            if let timeout = status.screenTimeout {
-                Picker(selection: Binding { timeout } set: {
-                    charger.perform(.setScreenTimeout($0))
-                }) {
-                    ForEach(ScreenTimeout.allCases, id: \.self) { Text($0.name) }
-                } label: {
-                    Text("Turn the display off")
-                    if timeout == .never {
-                        Text("The charger then lowers the brightness by itself.")
-                    }
-                }
-            }
-            if let uses24Hours = status.uses24Hours {
-                Toggle("24-hour clock", isOn: Binding { uses24Hours } set: {
-                    charger.perform(.set24Hours($0))
-                })
-            }
-            if let isReversed = status.knobIsReversed {
-                Toggle("Reverse the dial", isOn: Binding { isReversed } set: {
-                    charger.perform(.setKnobReversed($0))
-                })
             }
         }
         .formStyle(.grouped)
+    }
+
+    @ViewBuilder private var settings: some View {
+        if let brightness = status.brightness {
+            Slider(value: Binding { chosen ?? Double(brightness) } set: {
+                chosen = $0
+                if !isDragging { setBrightness() }
+            }, in: range, step: Double(Command.brightnessStep)) {
+                Text("Brightness")
+            } onEditingChanged: {
+                isDragging = $0
+                if !isDragging { setBrightness() }
+            }
+        }
+        if let timeout = status.screenTimeout {
+            Picker(selection: Binding { timeout } set: {
+                charger.perform(.setScreenTimeout($0))
+            }) {
+                ForEach(ScreenTimeout.allCases, id: \.self) { Text($0.name) }
+            } label: {
+                Text("Turn the display off")
+                if timeout == .never {
+                    Text("The charger then lowers the brightness by itself.")
+                }
+            }
+        }
+        if let uses24Hours = status.uses24Hours {
+            Toggle("24-hour clock", isOn: Binding { uses24Hours } set: {
+                charger.perform(.set24Hours($0))
+            })
+        }
+        if let isReversed = status.knobIsReversed {
+            Toggle("Reverse the dial", isOn: Binding { isReversed } set: {
+                charger.perform(.setKnobReversed($0))
+            })
+        }
     }
 
     private func setBrightness() {
@@ -80,5 +91,41 @@ struct DisplayView: View {
 
     private var range: ClosedRange<Double> {
         Double(Command.brightnessRange.lowerBound)...Double(Command.brightnessRange.upperBound)
+    }
+}
+
+private struct ClockSettings: View {
+    @Environment(Charger.self) private var charger
+    let clock: ClockDisplay
+
+    var body: some View {
+        Toggle(isOn: Binding { clock.isOn } set: {
+            charger.perform(.setClock(isOn: $0, clock.face))
+        }) {
+            Text("Show a clock")
+            Text("It appears when the display turns off.")
+        }
+        if clock.isOn {
+            Picker(selection: Binding { clock.face } set: {
+                charger.perform(.setClock(isOn: true, $0))
+            }) {
+                ForEach(faces, id: \.self) { Text($0.name) }
+            } label: {
+                Text("Style")
+                if case .ankers = clock.face {
+                    Text("If you choose another one, only the original app can bring this back.")
+                }
+            }
+            Toggle(isOn: Binding { clock.showsHolidays } set: {
+                charger.perform(.setHolidayPictures($0))
+            }) {
+                Text("Holiday pictures")
+                Text("Shows a festive one during the holidays.")
+            }
+        }
+    }
+
+    private var faces: [ClockFace] {
+        ClockFace.styles + (ClockFace.styles.contains(clock.face) ? [] : [clock.face])
     }
 }

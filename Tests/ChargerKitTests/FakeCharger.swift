@@ -35,6 +35,7 @@ struct FakeCharger {
     /// Seconds to press the dial.
     var window: UInt8 = 30
     var status: [UInt8] = hex("00 a10131")
+    var clock: [UInt8] = hex("00 a10131 a2020180")
     /// Answers these commands with an error.
     var refused: Set<UInt16> = []
     var requests: [(message: UInt16, fields: Fields)] = []
@@ -73,6 +74,8 @@ struct FakeCharger {
             return try seal(Frame.session, message | Frame.response, [1])
         case 0x200:
             return try seal(Frame.session, 0xa00, status)
+        case 0x202:
+            return try seal(Frame.session, 0xa02, clock)
         default:
             return try seal(frame.channel, frame.message | Frame.response, hex("00 a10131"))
         }

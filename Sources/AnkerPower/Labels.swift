@@ -85,6 +85,18 @@ extension ScreenTimeout {
     }
 }
 
+extension ClockFace {
+    var name: String {
+        switch self {
+        case .style(0): "Flip clock"
+        case .style(1): "Plain"
+        case .style: "Blue ring"
+        case .ankers: "Picture from the original app"
+        case .picture: "Your picture"
+        }
+    }
+}
+
 extension PortControl {
     var timeLeft: String {
         let units: Set<Duration.UnitsFormatStyle.Unit> =

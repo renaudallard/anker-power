@@ -43,6 +43,8 @@ in the version sold outside mainland China.
   your own limits
 - **Compatibility** - the "Maximum compatibility" and "Identify devices" switches
 - **Display** - brightness, screen timeout, clock format and direction of the dial
+- **Clock** - show a clock when the display turns off, in one of three styles, and festive
+  pictures during the holidays
 - **Updates** - tells you when there is a new version of this app
 - **No account** - talks to the charger over Bluetooth only, no cloud and no Wi-Fi needed
 
@@ -148,6 +150,7 @@ Sources/ChargerKit/
     Session.swift        Handshake and messages of one connection
     Clock.swift          Time and time zone for the charger
     Command.swift        What the app can ask of the charger
+    ClockDisplay.swift   The clock on the display of the charger
     Limits.swift         Limits and protocols of the custom mode
     SavedLimits.swift    Limits with a name
     Report.swift         What messages from the charger mean
@@ -171,7 +174,7 @@ Sources/AnkerPower/
     DeviceModels.swift   Names of the devices the charger recognizes
     TemperatureView.swift Ports that follow the CPU temperature
     CPUThermometer.swift The CPU temperature for the thermostat
-    DisplayView.swift    Display and dial
+    DisplayView.swift    Display, clock and dial
     HistoryView.swift    Chart of the power and energy
     PortIcon.swift       Drawings of the USB-C and USB-A sockets
     Updates.swift        Looking for a newer version

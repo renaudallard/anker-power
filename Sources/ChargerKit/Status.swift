@@ -178,6 +178,8 @@ package struct ChargerStatus: Equatable, Sendable {
     package private(set) var brightness: Int?
     package private(set) var knobIsReversed: Bool?
     package private(set) var uses24Hours: Bool?
+    /// Not part of the answer to a status request.
+    package var clock: ClockDisplay?
     package private(set) var maximumCompatibility: Bool?
     package private(set) var identifiesDevices: Bool?
 
@@ -243,7 +245,7 @@ package struct ChargerStatus: Equatable, Sendable {
     /// Assumes that the charger follows a command, until it tells.
     mutating func apply(_ command: Command) {
         switch command {
-        case .readStatus, .readLive:
+        case .readStatus, .readLive, .readClock:
             break
         case .switchPort(let group, let on):
             controls[group]?.isOn = on
@@ -272,6 +274,11 @@ package struct ChargerStatus: Equatable, Sendable {
             knobIsReversed = on
         case .set24Hours(let on):
             uses24Hours = on
+        case .setClock(let isOn, let face):
+            clock?.isOn = isOn
+            clock?.face = face
+        case .setHolidayPictures(let on):
+            clock?.showsHolidays = on
         case .setMaximumCompatibility(let on):
             maximumCompatibility = on
         case .setIdentification(let on):
