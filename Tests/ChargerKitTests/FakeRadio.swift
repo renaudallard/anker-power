@@ -29,6 +29,7 @@ import Foundation
 /// Hands events over later, like the real radio.
 @MainActor final class FakeRadio: Radio {
     var listener: ((RadioEvent) -> Void)?
+    var isCloud = false
     var charger = FakeCharger(status: StatusTests.answer)
     var nearby = FoundCharger(id: UUID(), name: "A2345_TEST")
     /// Makes this many connections fail before they are of any use.

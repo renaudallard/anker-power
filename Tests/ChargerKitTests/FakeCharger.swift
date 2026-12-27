@@ -32,6 +32,8 @@ struct FakeCharger {
     var acceptedTokens: Set<String> = []
     var capabilities = "00 a10102 a202fd00 a30144 a40101 a50102"
     var cipher = SessionCipher.opening
+    /// Nothing is encrypted here on the way through the cloud.
+    var isCloud = false
     /// Seconds to press the dial.
     var window: UInt8 = 30
     var status: [UInt8] = hex("00 a10131")
@@ -44,11 +46,12 @@ struct FakeCharger {
     var refused: Set<UInt16> = []
     var requests: [(message: UInt16, fields: Fields)] = []
 
-    static let serial = "A2345TESTSERIAL0"
+    var serial = "A2345TESTSERIAL0"
 
     mutating func answer(_ bytes: [UInt8]) throws -> [UInt8]? {
-        guard let frame = Frame(bytes), frame.encrypted,
-              let fields = Fields(try cipher.open(frame.payload)) else { return nil }
+        guard let frame = Frame(bytes), frame.encrypted != isCloud,
+              let fields = Fields(isCloud ? frame.payload : try cipher.open(frame.payload))
+        else { return nil }
         requests.append((frame.message, fields))
         var writer = FieldWriter()
         switch frame.message {
@@ -59,7 +62,7 @@ struct FakeCharger {
         case 0x029:
             writer.raw(0xa2, Array("ESP32".utf8))
             writer.raw(0xa3, Array("0.0.0.3".utf8))
-            writer.raw(0xa4, Array(Self.serial.utf8))
+            writer.raw(0xa4, Array(serial.utf8))
             writer.raw(0xa5, [0, 1, 2, 3, 4, 5])
         case 0x021:
             guard let raw = fields.raw(0xa1) else { return nil }
@@ -107,7 +110,7 @@ struct FakeCharger {
     }
 
     func seal(_ channel: UInt8, _ message: UInt16, _ payload: [UInt8]) throws -> [UInt8] {
-        Frame(channel: channel, message: message, encrypted: true,
-              payload: try cipher.seal(payload)).bytes
+        Frame(channel: channel, message: message, encrypted: !isCloud,
+              payload: isCloud ? payload : try cipher.seal(payload)).bytes
     }
 }

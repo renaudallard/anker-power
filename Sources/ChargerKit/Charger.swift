@@ -64,6 +64,9 @@ import Observation
         var poll: Duration = .seconds(8)
         /// How long the charger may leave status requests unanswered.
         var silence: Duration = .seconds(20)
+        /// The same for the cloud, which should not have to carry as much.
+        var cloudPoll: Duration = .seconds(15)
+        var cloudSilence: Duration = .seconds(45)
         var refresh: Duration = .milliseconds(300)
         /// How long the last status stays when the connection is lost.
         var memory: Duration = .seconds(15)
@@ -82,6 +85,8 @@ import Observation
 
     private enum Key {
         static let charger = "charger"
+        static let cloudCharger = "cloudCharger"
+        static let sameChargers = "sameChargers"
         static let token = "token"
     }
 
@@ -105,8 +110,8 @@ import Observation
     private var transfer: PictureTransfer?
     /// In the order they were sent.
     private var unanswered: [Request] = []
+    private var radio: any Radio
 
-    @ObservationIgnored private let radio: any Radio
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let timing: Timing
     @ObservationIgnored private var session: Session?
@@ -129,6 +134,10 @@ import Observation
         self.radio = radio
         self.defaults = defaults
         self.timing = timing
+        listen()
+    }
+
+    private func listen() {
         radio.listener = { [weak self] in self?.handle($0) }
     }
 
@@ -144,8 +153,23 @@ import Observation
         reset()
         radio.disconnect()
         failures = 0
-        target = id
+        target = target ?? remembered
         connect()
+    }
+
+    /// Whether the way to the charger is the cloud of Anker, not Bluetooth.
+    package var isCloud: Bool { radio.isCloud }
+
+    /// Takes another way to the charger from now on.
+    package func use(_ radio: any Radio) {
+        reset()
+        self.radio.listener = nil
+        self.radio.disconnect()
+        target = nil
+        trouble = nil
+        state = .off(.notReady)
+        self.radio = radio
+        listen()
     }
 
     package func choose(_ charger: FoundCharger) {
@@ -155,7 +179,7 @@ import Observation
     }
 
     package func forget() {
-        defaults.removeObject(forKey: Key.charger)
+        defaults.removeObject(forKey: chargerKey)
         target = nil
         start()
         trouble = nil
@@ -230,6 +254,10 @@ import Observation
 
     private func open() {
         guard state == .connecting else { return }
+        if isCloud {
+            session = Session(cloudClock: { .now() })
+            return becomeReady()
+        }
         let session = Session(token: token) { .now() }
         self.session = session
         do {
@@ -272,16 +300,19 @@ import Observation
     }
 
     private func becomeReady() {
-        defaults.set(target?.uuidString, forKey: Key.charger)
+        defaults.set(target?.uuidString, forKey: chargerKey)
         state = .ready
-        watch(for: timing.silence)
-        polling = Task { [weak self, timing] in
+        watch(for: silence)
+        let pause = isCloud ? timing.cloudPoll : timing.poll
+        polling = Task { [weak self] in
             while !Task.isCancelled {
                 guard self?.poll() != nil else { return }
-                try? await Task.sleep(for: timing.poll)
+                try? await Task.sleep(for: pause)
             }
         }
     }
+
+    private var silence: Duration { isCloud ? timing.cloudSilence : timing.silence }
 
     private func poll() {
         readSettings()
@@ -296,13 +327,14 @@ import Observation
     private func handle(_ report: Report, to request: Request?) {
         switch report {
         case .status(var status):
+            if let target { link(target) }
             status.clock = confirmed?.clock
             confirmed = status
             self.status = status
             applyUnanswered()
             memory?.cancel()
             memory = nil
-            watch(for: timing.silence)
+            watch(for: silence)
             tellReadings()
         case .badStatus:
             if status == nil { fail(.notUnderstood) }
@@ -316,8 +348,9 @@ import Observation
             failures = 0
             tellReadings()
         case .wantsPicture(let id):
-            guard let picture, picture.id == id, id != transfer?.picture.id, isWanted(picture)
-            else { break }
+            // The cloud would have to carry them in another way.
+            guard !isCloud, let picture, picture.id == id, id != transfer?.picture.id,
+                  isWanted(picture) else { break }
             let transfer = PictureTransfer(picture, packetLength: radio.maximumPacketLength)
             self.transfer = transfer
             applyUnanswered()
@@ -369,7 +402,7 @@ import Observation
     }
 
     private func tellReadings() {
-        if let target, let status { listener?(target, status) }
+        if let id, let status { listener?(id, status) }
     }
 
     /// The charger deals with requests in order, so a status also settles all
@@ -518,13 +551,35 @@ import Observation
         session = nil
     }
 
-    /// The charger in use, or else the one used last.
-    package var id: UUID? { target ?? remembered }
+    /// The charger in use, or else the one used last, as `id(of:)` tells.
+    package var id: UUID? { (target ?? remembered).map(id) }
+
+    /// The number for all that is kept about a charger. In the cloud this is
+    /// the one for Bluetooth if it was connected that way first.
+    package func id(of found: UUID) -> UUID {
+        isCloud ? sameChargers[found.uuidString].flatMap(UUID.init) ?? found : found
+    }
+
+    /// What is kept about a charger must not move once the cloud was in use.
+    private func link(_ target: UUID) {
+        guard let id = isCloud ? target : session?.serial.map(CloudCharger.id),
+              sameChargers[id.uuidString] == nil else { return }
+        sameChargers[id.uuidString] = target.uuidString
+    }
+
+    /// The numbers of chargers in the cloud, with those of what is kept.
+    private var sameChargers: [String: String] {
+        get { defaults.dictionary(forKey: Key.sameChargers) as? [String: String] ?? [:] }
+        set { defaults.set(newValue, forKey: Key.sameChargers) }
+    }
 
     /// The charger that accepted this client last.
     private var remembered: UUID? {
-        defaults.string(forKey: Key.charger).flatMap(UUID.init)
+        defaults.string(forKey: chargerKey).flatMap(UUID.init)
     }
+
+    /// The system and the cloud use different numbers for the same charger.
+    private var chargerKey: String { isCloud ? Key.cloudCharger : Key.charger }
 
     /// The charger knows accepted clients by this.
     private var token: String {

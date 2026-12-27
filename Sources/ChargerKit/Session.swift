@@ -85,17 +85,21 @@ struct Session {
     private static let clientMethods: UInt8 = 0x20
     private static let clientLimit: [UInt8] = [0x00, 0xf0]
     private static let keyExchange: UInt8 = 0x44
-    /// Marks the sender of a command as a nearby client and not the cloud.
+    /// These mark the way a command takes.
     private static let nearby: UInt8 = 0x21
+    private static let overCloud: UInt8 = 0x22
 
     private let token: [UInt8]
     private let privateKey: P256.KeyAgreement.PrivateKey
     private let clock: @Sendable () -> ClockReading
+    private let isCloud: Bool
 
     private var assembler = FrameAssembler()
     private var cipher = SessionCipher.opening
     /// The request whose answer comes next, or nil once the session is ready.
     private var expected: UInt16? = Request.connect
+    /// The serial number of the charger, which only tells it over Bluetooth.
+    private(set) var serial: String?
     private var limit: [UInt8] = []
     private var method: [UInt8] = []
 
@@ -110,6 +114,16 @@ struct Session {
         self.token = Array(token.utf8)
         self.privateKey = privateKey
         self.clock = clock
+        isCloud = false
+    }
+
+    /// For the cloud, which has dealt with keys and tokens already.
+    init(cloudClock: @escaping @Sendable () -> ClockReading) {
+        token = []
+        privateKey = .init()
+        clock = cloudClock
+        isCloud = true
+        expected = nil
     }
 
     var isReady: Bool { expected == nil }
@@ -123,7 +137,7 @@ struct Session {
     func packet(for command: Command) throws -> [UInt8] {
         guard isReady else { throw SessionError.notReady }
         var writer = FieldWriter()
-        writer.raw(0xa1, [Self.nearby])
+        writer.raw(0xa1, [isCloud ? Self.overCloud : Self.nearby])
         for (tag, value) in command.fields {
             writer.typed(tag, value)
         }
@@ -175,6 +189,7 @@ struct Session {
             return try next(Request.deviceInfo) { _ in }
 
         case Request.deviceInfo:
+            serial = fields.raw(0xa4).map { String(decoding: $0, as: UTF8.self) }
             return try next(Request.choose) { [limit, method] in
                 $0.raw(0xa3, [Self.clientMethods])
                 $0.raw(0xa4, limit)
@@ -235,7 +250,7 @@ struct Session {
 
     private func packet(_ channel: UInt8, _ message: UInt16, _ fields: FieldWriter)
         throws -> [UInt8] {
-        Frame(channel: channel, message: message, encrypted: true,
-              payload: try cipher.seal(fields.bytes)).bytes
+        Frame(channel: channel, message: message, encrypted: !isCloud,
+              payload: isCloud ? fields.bytes : try cipher.seal(fields.bytes)).bytes
     }
 }

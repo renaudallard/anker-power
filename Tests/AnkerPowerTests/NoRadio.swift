@@ -29,7 +29,9 @@ import Foundation
 /// Never reaches a charger.
 @MainActor final class NoRadio: Radio {
     var listener: ((RadioEvent) -> Void)?
+    let isCloud: Bool
     let maximumPacketLength = 0
+    init(isCloud: Bool = false) { self.isCloud = isCloud }
     func search() {}
     func connect(to id: UUID) -> Bool { true }
     func send(_ packet: [UInt8]) {}

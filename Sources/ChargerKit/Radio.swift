@@ -39,6 +39,8 @@ package enum RadioProblem: Equatable, Sendable {
     /// The system has not told yet, or asks the user for permission.
     case notReady
     case off, notAllowed, unsupported
+    /// The cloud of Anker needs a login first.
+    case signedOut
 }
 
 package enum RadioEvent: Equatable, Sendable {
@@ -55,10 +57,13 @@ package enum RadioEvent: Equatable, Sendable {
     case disconnected
 }
 
-/// The Bluetooth hardware as far as the charger needs it. It holds at most one
-/// connection.
+/// The way to the charger, which is the Bluetooth hardware unless told
+/// otherwise. It holds at most one connection.
 @MainActor package protocol Radio: AnyObject {
     var listener: ((RadioEvent) -> Void)? { get set }
+    /// Whether the packets go through the cloud of Anker instead, which needs
+    /// no handshake.
+    var isCloud: Bool { get }
 
     /// Reports every charger in reach until told to connect.
     func search()

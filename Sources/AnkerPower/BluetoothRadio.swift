@@ -38,6 +38,7 @@ import CoreBluetooth
     private static let maximumSeen = 20
 
     var listener: ((RadioEvent) -> Void)?
+    let isCloud = false
 
     private var central: CBCentralManager!
     private var seen: [UUID: CBPeripheral] = [:]
