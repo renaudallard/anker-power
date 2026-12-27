@@ -38,6 +38,7 @@ in the version sold outside mainland China.
 - **Charging modes** - automatic, port priority, dual laptop, low power or your own limits
 - **Compatibility** - the "Maximum compatibility" and "Identify devices" switches
 - **Display** - brightness, screen timeout, clock format and direction of the dial
+- **Updates** - tells you when there is a new version of this app
 - **No account** - talks to the charger over Bluetooth only, no cloud and no Wi-Fi needed
 
 Themes, pictures and firmware updates are left to the original app.
@@ -116,6 +117,7 @@ swift test                   # run the tests
 | **Settings** | Stored on the charger. The app reads them every eight seconds and after every change, also when it was made on the charger or the phone. |
 | **Power history** | Kept on the Mac only, in `~/Library/Application Support/com.renaudallard.anker-power/history.json`. Saved every five minutes while the charger is connected, and when you quit. A file it cannot read is kept under another name. Daily totals stay until you quit the app and delete the file. |
 | **CPU temperature** | Read every five seconds from the sensors of the processor, while a rule is on or the tab is open. The average of six readings counts, and a port switches at most once a minute. macOS has no public interface for these sensors, so a new Mac may not work. |
+| **Updates** | Asks GitHub for the latest release when it starts and every 12 hours. It waits up to an hour for the network, and tries again an hour after a failure. The app uses the internet for nothing else. It offers the download page and never installs anything by itself. |
 | **Ownership** | The app never sends the messages that link the charger to an Anker account or reset it. |
 
 ## Project structure
@@ -150,6 +152,7 @@ Sources/AnkerPower/
     DisplayView.swift    Display and dial
     HistoryView.swift    Chart of the power and energy
     PortIcon.swift       Drawings of the USB-C and USB-A sockets
+    Updates.swift        Looking for a newer version
     Labels.swift         Names and units
     Info.plist           App bundle metadata
 icons/

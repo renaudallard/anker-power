@@ -28,9 +28,17 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(Charger.self) private var charger
+    @Environment(Updates.self) private var updates
 
     var body: some View {
         VStack(spacing: 0) {
+            if let version = updates.newer {
+                HStack(spacing: 12) {
+                    Label("Version \(version) is available.", systemImage: "arrow.down.circle")
+                    Button("Download") { NSWorkspace.shared.open(Updates.page) }
+                }
+                .padding(8)
+            }
             if let status = charger.status {
                 StatusView(status: status)
             } else {

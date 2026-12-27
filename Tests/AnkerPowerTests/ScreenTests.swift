@@ -78,10 +78,11 @@ import Testing
     private static let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
 
     private func draw(_ name: String, height: CGFloat = 620, thermostat: Thermostat? = nil,
-                      _ view: some View) async throws {
+                      updates: Updates? = nil, _ view: some View) async throws {
         let charger = Charger(radio: NoRadio())
         let host = NSHostingView(rootView: view
             .environment(charger)
+            .environment(updates ?? Updates(current: "1"))
             .environment(thermostat ?? Thermostat(charger: charger) { NoThermometer() }))
         _ = NSApplication.shared
         host.frame = NSRect(x: 0, y: 0, width: AnkerPowerApp.windowWidth, height: height)
@@ -106,6 +107,9 @@ import Testing
     @Test func drawsWindow() async throws {
         try await draw("window-start", ContentView())
         try await draw("window", StatusView(status: try status()))
+        let updates = Updates(current: "0.9") { Data(#"{"tag_name": "v0.10"}"#.utf8) }
+        #expect(await updates.check())
+        try await draw("window-update", updates: updates, ContentView())
     }
 
     @Test func drawsPorts() async throws {
@@ -211,6 +215,55 @@ import Testing
     @Test func drawsUnstableConnection() async throws {
         try await draw("connection-unstable", height: 480,
                  ConnectionView(state: .waiting, found: [], isUnstable: true))
+    }
+}
+
+@MainActor @Suite struct UpdatesTests {
+    private func offer(for current: String, _ answer: String) async -> (Bool, String?) {
+        let updates = Updates(current: current) { Data(answer.utf8) }
+        return (await updates.check(), updates.newer)
+    }
+
+    @Test func comparesVersions() async {
+        for (current, latest, isNewer) in [
+            ("0.1.0", "0.1.0", false), ("0.1.0", "0.1.1", true), ("0.9.0", "0.10.0", true),
+            ("0.10.0", "0.9.0", false), ("1.0.0", "0.9.9", false), ("0.9.9", "1.0.0", true),
+        ] {
+            let answer = #"{"tag_name": "v\#(latest)", "draft": false}"#
+            #expect(await offer(for: current, answer) == (true, isNewer ? latest : nil))
+        }
+    }
+
+    @Test func offersNothingWithoutAnAnswer() async {
+        let limited = #"{"message": "API rate limit exceeded", "status": "403"}"#
+        #expect(await offer(for: "0.1.0", limited) == (false, nil))
+        #expect(await offer(for: "0.1.0", "") == (false, nil))
+        let offline = Updates(current: "0.1.0") { throw URLError(.notConnectedToInternet) }
+        #expect(await !offline.check())
+        #expect(offline.newer == nil)
+    }
+
+    /// An offer stays while GitHub is out of reach, and goes if the release does.
+    @Test func followsReleases() async {
+        let answers = Answers(["v0.2.0", nil, "v0.1.0"])
+        let updates = Updates(current: "0.1.0") { try await answers.next() }
+        #expect(await updates.check())
+        #expect(updates.newer == "0.2.0")
+        #expect(await !updates.check())
+        #expect(updates.newer == "0.2.0")
+        #expect(await updates.check())
+        #expect(updates.newer == nil)
+    }
+
+    private actor Answers {
+        private var tags: [String?]
+
+        init(_ tags: [String?]) { self.tags = tags }
+
+        func next() throws -> Data {
+            guard let tag = tags.removeFirst() else { throw URLError(.timedOut) }
+            return Data(#"{"tag_name": "\#(tag)"}"#.utf8)
+        }
     }
 }
 

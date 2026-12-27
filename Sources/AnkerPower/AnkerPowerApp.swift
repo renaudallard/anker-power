@@ -38,6 +38,7 @@ struct AnkerPowerApp: App {
     @State private var charger: Charger
     @State private var thermostat: Thermostat
     @State private var history: History
+    @State private var updates: Updates
 
     init() {
         let charger = Charger(radio: BluetoothRadio())
@@ -51,6 +52,10 @@ struct AnkerPowerApp: App {
         ) { _ in
             MainActor.assumeIsolated { history.save() }
         }
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
+        let updates = Updates(current: version as? String ?? "")
+        _updates = State(initialValue: updates)
+        Task { await updates.run() }
     }
 
     var body: some Scene {
@@ -58,6 +63,7 @@ struct AnkerPowerApp: App {
             ContentView()
                 .environment(charger)
                 .environment(thermostat)
+                .environment(updates)
         }
         .windowResizability(.contentMinSize)
         .defaultSize(width: Self.windowWidth, height: 620)
@@ -72,6 +78,7 @@ struct AnkerPowerApp: App {
         MenuBarExtra {
             MenuContent()
                 .environment(charger)
+                .environment(updates)
         } label: {
             Image(systemName: "bolt.fill")
             if charger.state == .ready, let status = charger.status {
@@ -99,6 +106,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 
 private struct MenuContent: View {
     @Environment(Charger.self) private var charger
+    @Environment(Updates.self) private var updates
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -123,6 +131,9 @@ private struct MenuContent: View {
         Divider()
         Button("Open Anker Power") { open(AnkerPowerApp.windowID) }
         Button("Power History") { open(AnkerPowerApp.historyID) }
+        if let version = updates.newer {
+            Button("Download Version \(version)") { NSWorkspace.shared.open(Updates.page) }
+        }
         Button("Quit") { NSApplication.shared.terminate(nil) }
             .keyboardShortcut("q")
     }
