@@ -26,7 +26,7 @@
 import ChargerKit
 import SwiftUI
 
-/// The timer and the schedule of a port.
+/// The timer, the schedule and the name of a port.
 struct TimesView: View {
     private static let durations: [Duration] = [
         .seconds(15 * 60), .seconds(30 * 60), .seconds(3600), .seconds(2 * 3600),
@@ -34,6 +34,7 @@ struct TimesView: View {
     ]
 
     @Environment(Charger.self) private var charger
+    @Environment(Names.self) private var names
     @Environment(\.dismiss) private var dismiss
     private let group: PortGroup
     private let control: PortControl
@@ -53,7 +54,11 @@ struct TimesView: View {
     }
 
     var body: some View {
+        @Bindable var names = names
         Form {
+            Section {
+                TextField("Name of \(group.name)", text: $names[group])
+            }
             Section("Timer") {
                 if control.timerIsOn {
                     LabeledContent("Turns off in", value: control.timeLeft)

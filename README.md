@@ -46,6 +46,7 @@ in the version sold outside mainland China.
 - **Clock** - show a clock when the display turns off, in one of three styles or on a
   picture of your own, at the hours and on the days you choose, and festive pictures during
   the holidays
+- **Names** - call the charger and its ports what you like, only on your Mac
 - **Updates** - tells you when there is a new version of this app
 - **No account** - talks to the charger over Bluetooth only, no cloud and no Wi-Fi needed
 
@@ -76,6 +77,12 @@ may be busy with it.
 
 All ports lose power for a few seconds when the charging mode or the limits change.
 The app asks before it does that.
+
+### Names
+
+The clock button of a port opens its timer and schedule, and a field for its name. Rename the
+charger in the menu at the top right of the window. The charger does not know these names, so
+other apps do not show them.
 
 ### Power history
 
@@ -182,7 +189,7 @@ Sources/AnkerPower/
     ContentView.swift    Tabs, or the connection screen
     ConnectionView.swift Choosing and connecting to a charger
     PortsView.swift      Readings and switches
-    TimesView.swift      Timer and schedule
+    TimesView.swift      Timer, schedule and name of a port
     ChargingView.swift   Charging mode and priority
     LimitsView.swift     Limits and protocols of the custom mode
     DeviceModels.swift   Names of the devices the charger recognizes
@@ -191,6 +198,7 @@ Sources/AnkerPower/
     DisplayView.swift    Display, clock and dial
     PictureFile.swift    Preparing and keeping the picture for the clock
     HistoryView.swift    Chart of the power and energy
+    Names.swift          What the user calls the charger and its ports
     PortIcon.swift       Drawings of the USB-C and USB-A sockets
     Updates.swift        Looking for a newer version
     Labels.swift         Names and units

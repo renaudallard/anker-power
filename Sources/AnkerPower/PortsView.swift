@@ -56,6 +56,7 @@ struct PortsView: View {
 private struct PortRow: View {
     @Environment(Charger.self) private var charger
     @Environment(Thermostat.self) private var thermostat
+    @Environment(Names.self) private var names
     @State private var showsTimes = false
     let group: PortGroup
     let control: PortControl
@@ -67,7 +68,7 @@ private struct PortRow: View {
                 .foregroundStyle(status.watts(of: group) > 0 ? .green : .secondary)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(group.name).font(.headline)
+                Text(names.title(of: group)).font(.headline)
                 ForEach(group.ports, id: \.self) { port in
                     Text(details(of: port))
                         .font(.callout)
@@ -91,10 +92,10 @@ private struct PortRow: View {
                 .font(.title2)
                 .monospacedDigit()
                 .foregroundStyle(status.watts(of: group) > 0 ? .primary : .tertiary)
-            Button("Times of \(group.name)", systemImage: "clock") { showsTimes = true }
+            Button("Name and times of \(group.name)", systemImage: "clock") { showsTimes = true }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
-                .help("Timer and schedule")
+                .help("Timer, schedule and name")
                 .popover(isPresented: $showsTimes) {
                     TimesView(group: group, control: control)
                 }

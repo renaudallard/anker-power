@@ -41,6 +41,7 @@ struct AnkerPowerApp: App {
     @State private var charger: Charger
     @State private var thermostat: Thermostat
     @State private var history: History
+    @State private var names: Names
     @State private var updates: Updates
 
     init() {
@@ -50,6 +51,7 @@ struct AnkerPowerApp: App {
         _thermostat = State(initialValue: Thermostat(charger: charger) { CPUThermometer() })
         let history = History(charger: charger, file: Self.folder.appending(path: "history.json"))
         _history = State(initialValue: history)
+        _names = State(initialValue: Names(charger: charger))
         _ = NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: nil
         ) { _ in
@@ -67,12 +69,14 @@ struct AnkerPowerApp: App {
                 .environment(charger)
                 .environment(thermostat)
                 .environment(updates)
+                .environment(names)
         }
         .windowResizability(.contentMinSize)
         .defaultSize(width: Self.windowWidth, height: 620)
 
         Window("Power History", id: Self.historyID) {
             HistoryView(history: history)
+                .environment(names)
                 .frame(minWidth: 480, minHeight: 480)
         }
         .windowResizability(.contentMinSize)
@@ -82,6 +86,7 @@ struct AnkerPowerApp: App {
             MenuContent()
                 .environment(charger)
                 .environment(updates)
+                .environment(names)
         } label: {
             Image(systemName: "bolt.fill")
             if charger.state == .ready, let status = charger.status {
@@ -110,13 +115,15 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 private struct MenuContent: View {
     @Environment(Charger.self) private var charger
     @Environment(Updates.self) private var updates
+    @Environment(Names.self) private var names
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         if charger.state == .ready, let status = charger.status {
             ForEach(PortGroup.allCases, id: \.self) { group in
                 if let control = status.controls[group] {
-                    Toggle("\(group.name)   \(status.watts(of: group).formatted(.watts()))",
+                    let watts = status.watts(of: group).formatted(.watts())
+                    Toggle("\(names.title(of: group))   \(watts)",
                            isOn: Binding { control.isOn } set: {
                                charger.perform(.switchPort(group, on: $0))
                            })

@@ -51,6 +51,7 @@ struct PortIcon: View {
 }
 
 struct PortLabel: View {
+    @Environment(Names.self) private var names
     let group: PortGroup
 
     var body: some View {
@@ -58,7 +59,7 @@ struct PortLabel: View {
             PortIcon(group: group)
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            Text(group.name)
+            Text(names.title(of: group))
         }
     }
 }

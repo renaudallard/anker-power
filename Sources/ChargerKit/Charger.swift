@@ -101,13 +101,13 @@ import Observation
 
     /// How often the connection got lost since it was last of use.
     private var failures = 0
+    private var target: UUID?
     private var transfer: PictureTransfer?
 
     @ObservationIgnored private let radio: any Radio
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let timing: Timing
     @ObservationIgnored private var session: Session?
-    @ObservationIgnored private var target: UUID?
     /// The status without changes the charger may not have got.
     @ObservationIgnored private var confirmed: ChargerStatus?
     /// In the order they were sent.
@@ -512,7 +512,7 @@ import Observation
     }
 
     /// The charger in use, or else the one used last.
-    var id: UUID? { target ?? remembered }
+    package var id: UUID? { target ?? remembered }
 
     /// The charger that accepted this client last.
     private var remembered: UUID? {

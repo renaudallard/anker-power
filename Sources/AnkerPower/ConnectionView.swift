@@ -33,6 +33,7 @@ struct ConnectionView: View {
         "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth"
 
     @Environment(Charger.self) private var charger
+    @Environment(Names.self) private var names
     let state: Charger.State
     let found: [FoundCharger]
     let isUnstable: Bool
@@ -83,7 +84,9 @@ struct ConnectionView: View {
                 """)
         } actions: {
             ForEach(found) { charger in
-                Button(charger.name) { self.charger.choose(charger) }
+                Button(names.name(of: charger.id) ?? charger.name) {
+                    self.charger.choose(charger)
+                }
                     .buttonStyle(.borderedProminent)
             }
             ProgressView().controlSize(.small)

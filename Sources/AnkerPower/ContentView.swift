@@ -29,6 +29,7 @@ import SwiftUI
 struct ContentView: View {
     @Environment(Charger.self) private var charger
     @Environment(Updates.self) private var updates
+    @Environment(Names.self) private var names
 
     var body: some View {
         VStack(spacing: 0) {
@@ -49,6 +50,7 @@ struct ContentView: View {
             }
         }
         .frame(minWidth: AnkerPowerApp.windowWidth, minHeight: 480)
+        .navigationTitle(charger.id.flatMap(names.name) ?? "Anker Power")
         .alert("The charger refused the change", isPresented: isTelling(.refused)) {}
         .alert("The connection broke, so the change may not have reached the charger",
                isPresented: isTelling(.lost)) {}
@@ -67,6 +69,9 @@ struct ContentView: View {
 
 struct StatusView: View {
     @Environment(Charger.self) private var charger
+    @Environment(Names.self) private var names
+    @State private var isRenaming = false
+    @State private var name = ""
     let status: ChargerStatus
 
     var body: some View {
@@ -87,9 +92,21 @@ struct StatusView: View {
         .toolbar {
             HistoryButton()
             Menu("Charger", systemImage: "ellipsis") {
+                if let name = charger.id.flatMap(names.name) { Text(name) }
                 Text("Firmware \(status.firmware)")
+                Button("Rename\u{2026}") {
+                    name = names.current
+                    isRenaming = true
+                }
                 AnotherChargerButton()
             }
+        }
+        .alert("Name of the charger", isPresented: $isRenaming) {
+            TextField("Name", text: $name)
+            Button("Save") { names.current = name }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Only this Mac knows it.")
         }
     }
 

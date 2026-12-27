@@ -32,15 +32,6 @@ import Testing
 
 /// Draws the screens, and keeps the pictures if SCREENS names a folder.
 @MainActor @Suite struct ScreenTests {
-    private final class NoRadio: Radio {
-        var listener: ((RadioEvent) -> Void)?
-        func search() {}
-        func connect(to id: UUID) -> Bool { true }
-        let maximumPacketLength = 0
-        func send(_ packet: [UInt8]) {}
-        func disconnect() {}
-    }
-
     private static let icon = URL(filePath: #filePath)
         .appending(path: "../../../icons/AppIcon.iconset/icon_512x512.png").standardized
 
@@ -83,12 +74,20 @@ import Testing
     private static let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
 
     private func draw(_ name: String, height: CGFloat = 620, thermostat: Thermostat? = nil,
-                      updates: Updates? = nil, _ view: some View) async throws {
-        let charger = Charger(radio: NoRadio())
+                      updates: Updates? = nil, portNames: [PortGroup: String] = [:],
+                      _ view: some View) async throws {
+        let suite = "ScreenTests-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        defaults.set(UUID().uuidString, forKey: "charger")
+        let charger = Charger(radio: NoRadio(), defaults: defaults, timing: Charger.Timing())
+        let names = Names(charger: charger, defaults: defaults)
+        for (group, name) in portNames { names[group] = name }
         charger.picture = ClockPicture(imageAt: Self.icon)
         let host = NSHostingView(rootView: view
             .environment(charger)
             .environment(updates ?? Updates(current: "1"))
+            .environment(names)
             .environment(thermostat ?? Thermostat(charger: charger) { NoThermometer() }))
         _ = NSApplication.shared
         host.frame = NSRect(x: 0, y: 0, width: AnkerPowerApp.windowWidth, height: height)
@@ -120,6 +119,8 @@ import Testing
 
     @Test func drawsPorts() async throws {
         try await draw("ports", PortsView(status: try status()))
+        try await draw("ports-names", portNames: [.c1: "Laptop", .a: "Watch and headphones"],
+                       PortsView(status: try status()))
     }
 
     @Test func drawsTimes() async throws {
