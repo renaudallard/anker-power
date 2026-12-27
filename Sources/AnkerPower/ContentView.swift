@@ -44,6 +44,7 @@ struct ContentView: View {
             } else {
                 ConnectionView(state: charger.state, found: charger.found,
                                isUnstable: charger.isUnstable)
+                    .frame(maxHeight: .infinity)
                     .toolbar { HistoryButton() }
             }
         }
