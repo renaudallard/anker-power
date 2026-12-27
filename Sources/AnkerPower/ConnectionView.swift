@@ -31,6 +31,13 @@ import SwiftUI
 struct ConnectionView: View {
     private static let privacySettings =
         "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth"
+    private static let notFound = """
+        If your charger does not show up, close the Anker app on your phone, as the charger may \
+        be busy with it.
+
+        The charger also turns Bluetooth off when it is connected to Anker over Wi-Fi. Block its \
+        internet access in your router, then unplug the charger for a moment.
+        """
 
     @Environment(Charger.self) private var charger
     @Environment(Names.self) private var names
@@ -47,10 +54,7 @@ struct ConnectionView: View {
         case .waiting:
             progress("Looking for your charger", isUnstable
                 ? "The connection keeps breaking. Move the Mac closer to the charger."
-                : """
-                  If it is nearby but does not show up, close the Anker app on your phone. \
-                  The charger may be busy with it.
-                  """)
+                : Self.notFound)
         case .connecting:
             progress("Connecting", "")
         case .confirming(let end):
@@ -78,10 +82,7 @@ struct ConnectionView: View {
         ContentUnavailableView {
             Label("Choose your charger", systemImage: "powerplug")
         } description: {
-            Text("""
-                Chargers in reach appear here. If yours does not, close the Anker app on your \
-                phone, as the charger may be busy with it.
-                """)
+            Text("Chargers in reach appear here. " + Self.notFound)
         } actions: {
             ForEach(found) { charger in
                 Button(names.name(of: charger.id) ?? charger.name) {

@@ -77,6 +77,11 @@ The Help menu leads to this page, the manual of the charger and the support of A
 If the charger does not show up, close the Anker app on your phone, as the charger
 may be busy with it.
 
+The charger also ends the Bluetooth connection, and does not show up any more, once it is
+connected to the servers of Anker over Wi-Fi. Block its internet access in your router, or at
+least port 8883, then unplug the charger for a moment. The Anker app cannot control it from
+afar then.
+
 The charger may take a while to turn a port on or off. The port says "waiting for the
 charger" until it does.
 
@@ -136,9 +141,10 @@ made it for. The port stays as it is when you turn the rule off or quit the app.
 ## Status
 
 The code that talks to the charger was tested with firmware 2.1.1.6, from a Linux
-machine: connecting, the status and the live readings. The app itself, the power
-history, the clock and the commands that change settings were not tried on a charger
-yet, and reading the CPU temperature was not tried on a real Mac.
+machine: connecting, the status and the live readings. The app was tried on a Mac with the
+same charger: it connects, shows the status and switches ports. The power history, the clock
+and the other commands that change settings were not tried on a charger yet, and reading the
+CPU temperature was not tried on a real Mac.
 
 ## Build from source
 
