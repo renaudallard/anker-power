@@ -13,19 +13,54 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/renaudallard/anker-power/releases/latest"><img src="https://img.shields.io/github/v/release/renaudallard/anker-power?label=download&style=flat-square" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/macOS-26.0%2B-blue?style=flat-square" alt="macOS 26.0+">
-  <img src="https://img.shields.io/badge/arch-arm64%20%7C%20x86__64-orange?style=flat-square" alt="arm64 | x86_64">
-  <img src="https://img.shields.io/github/license/renaudallard/anker-power?style=flat-square" alt="License">
+  <a href="https://github.com/renaudallard/anker-power/releases/latest">
+    <img src="https://img.shields.io/github/v/release/renaudallard/anker-power?label=version&style=flat-square&sort=semver" alt="Latest release"/>
+  </a>
+  <a href="https://github.com/renaudallard/anker-power/releases">
+    <img src="https://img.shields.io/github/downloads/renaudallard/anker-power/total?style=flat-square&label=downloads" alt="Downloads"/>
+  </a>
+  <a href="https://github.com/renaudallard/anker-power/actions/workflows/build.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/renaudallard/anker-power/build.yml?style=flat-square&label=build" alt="Build"/>
+  </a>
+  <a href="#install">
+    <img src="https://img.shields.io/badge/macOS-26%2B-000000?logo=apple&logoColor=white&style=flat-square" alt="macOS 26 or newer"/>
+  </a>
+  <a href="./LICENSE">
+    <img src="https://img.shields.io/github/license/renaudallard/anker-power?style=flat-square" alt="License"/>
+  </a>
+  <a href="https://www.paypal.me/RenaudAllard">
+    <img src="https://img.shields.io/badge/PayPal-Donate-blue.svg?logo=paypal&style=flat-square" alt="PayPal"/>
+  </a>
+</p>
+
+<p align="center">
+  <a href="#supported-chargers">Chargers</a> &middot;
+  <a href="#features">Features</a> &middot;
+  <a href="#install">Install</a> &middot;
+  <a href="#usage">Usage</a> &middot;
+  <a href="#status">Status</a> &middot;
+  <a href="#how-it-works">How it works</a> &middot;
+  <a href="#support">Support</a>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/ports-dark.png"/>
+    <img src="docs/ports-light.png" width="49%" alt="The ports of a 250 W charger with what they deliver, their timers and switches"/>
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/history-dark.png"/>
+    <img src="docs/history-light.png" width="49%" alt="The power of the last 24 hours, by port"/>
+  </picture>
 </p>
 
 ---
 
-This is an unofficial project. It is not made, endorsed or supported by Anker.
+> Unofficial. Not made, endorsed or supported by Anker.
 
 ## Supported chargers
 
-| | Anker Prime 250 W, 6 ports (A2345) | Anker Prime 160 W, 3 ports (A2687) |
+| What this app does | Anker Prime 250 W, 6 ports (A2345) | Anker Prime 160 W, 3 ports (A2687) |
 |---|:---:|:---:|
 | **Connection** | Bluetooth or Anker cloud | Bluetooth |
 | **Readings, device makers, power history** | yes | yes |
@@ -42,30 +77,23 @@ Both have to be the version sold outside mainland China. Other chargers do not w
 
 ## Features
 
-- **Live readings** - power, voltage and current of each port, with the total in the menu bar
-- **Device names** - which phone, tablet or laptop is on a USB-C port if the charger
-  recognizes it, or else its maker if known. The Charging tab lists all it can recognize
-- **Power history** - the power of the last 24 hours and the energy per day or month, for
-  each USB-C port and the two USB-A ports together
-- **Port switches** - turn USB-C ports on and off one by one, and the two USB-A ports together
-- **Timer and schedule** - turn a port off after a while, or on and off at set times
-- **CPU temperature** - turn chosen ports on and off by the temperature of your Mac, for a
-  fan or to stop charging when it gets hot
-- **Charging modes** - automatic, port priority, dual laptop, low power or your own limits,
-  which you can save under a name
-- **Fast charging protocols** - turn PPS, UFCS and others on or off for each USB-C port in
-  your own limits
-- **Compatibility** - the "Maximum compatibility" and "Identify devices" switches
-- **Display** - brightness, screen timeout, clock format and direction of the dial
-- **Clock** - show a clock when the display turns off, in one of three styles or on a
-  picture of your own, at the hours and on the days you choose, and festive pictures during
-  the holidays
-- **Names** - call the charger and its ports what you like, only on your Mac
-- **Updates** - tells you when there is a new version of this app
-- **No account needed** - talks to the charger over Bluetooth, without cloud or Wi-Fi. Only the
-  160 W charger may want to know its owner
-- **Anker cloud** - if you prefer, talks to the 250 W charger over Wi-Fi and your Anker account
-  instead
+| | |
+|---|---|
+| **Live readings** | Power, voltage and current of each port, with the total in the menu bar |
+| **Device names** | Which phone, tablet or laptop is on a USB-C port if the charger recognizes it, or else its maker if known. The Charging tab lists all it can recognize |
+| **Power history** | The power of the last 24 hours and the energy per day or month, for each USB-C port and the two USB-A ports together |
+| **Port switches** | Turn USB-C ports on and off one by one, and the two USB-A ports together |
+| **Timer and schedule** | Turn a port off after a while, or on and off at set times |
+| **CPU temperature** | Turn chosen ports on and off by the temperature of your Mac, for a fan or to stop charging when it gets hot |
+| **Charging modes** | Automatic, port priority, dual laptop, low power or your own limits, which you can save under a name |
+| **Fast charging protocols** | Turn PPS, UFCS and others on or off for each USB-C port in your own limits |
+| **Compatibility** | The "Maximum compatibility" and "Identify devices" switches |
+| **Display** | Brightness, screen timeout, clock format and direction of the dial |
+| **Clock** | Show a clock when the display turns off, in one of three styles or on a picture of your own, at the hours and on the days you choose, and festive pictures during the holidays |
+| **Names** | Call the charger and its ports what you like, only on your Mac |
+| **Updates** | Tells you when there is a new version of this app |
+| **No account needed** | Talks to the charger over Bluetooth, without cloud or Wi-Fi. Only the 160 W charger may want to know its owner |
+| **Anker cloud** | If you prefer, talks to the 250 W charger over Wi-Fi and your Anker account instead |
 
 Firmware updates, setting up Wi-Fi and the clock pictures that Anker offers are left to the
 original app. So are the charging modes, the limits, the pictures, the language and the direction
@@ -235,6 +263,9 @@ swift test                   # run the tests
 
 ## Project structure
 
+<details>
+<summary>What is in which file</summary>
+
 ```
 Sources/ChargerKit/
     Frame.swift          Packets and fragments
@@ -294,7 +325,10 @@ icons/
     icon.svg             Source of the classic icon
     icon-small.svg       Simpler drawing for 16 and 32 pixels
     render.sh            Draws the classic sizes again, needs ImageMagick
+docs/                    Pictures for this page
 ```
+
+</details>
 
 ## Credits
 
@@ -313,6 +347,17 @@ Which sensors belong to the processor comes from
 [exelban/stats](https://github.com/exelban/stats).
 
 Anker and Anker Prime are trademarks of Anker Innovations.
+
+## Support
+
+This is unpaid work. If the app is useful to you:
+
+<a href="https://www.paypal.me/RenaudAllard">
+  <img src="https://img.shields.io/badge/PayPal-Donate-blue.svg?logo=paypal&style=for-the-badge" alt="Donate with PayPal"/>
+</a>
+
+A [report](https://github.com/renaudallard/anker-power/issues) of what works or does not is worth
+just as much, most of all from someone with a 160 W charger.
 
 ## License
 
