@@ -109,6 +109,7 @@ private struct PortRow: View {
 
     private func details(of port: ChargerPort) -> String {
         let prefix = group.ports.count > 1 ? "\(port.name): " : ""
+        guard !charger.isSwitching(group) else { return prefix + "waiting for the charger" }
         guard control.isOn else { return prefix + "off" }
         guard let reading = status.readings[port], reading.isActive else {
             return prefix + "nothing connected"

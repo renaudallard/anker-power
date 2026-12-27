@@ -77,6 +77,9 @@ The Help menu leads to this page, the manual of the charger and the support of A
 If the charger does not show up, close the Anker app on your phone, as the charger
 may be busy with it.
 
+The charger may take a while to turn a port on or off. The port says "waiting for the
+charger" until it does.
+
 All ports lose power for a few seconds when the charging mode or the limits change.
 The app asks before it does that.
 

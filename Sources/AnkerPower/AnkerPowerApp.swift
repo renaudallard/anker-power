@@ -152,8 +152,9 @@ private struct MenuContent: View {
         if charger.state == .ready, let status = charger.status {
             ForEach(PortGroup.allCases, id: \.self) { group in
                 if let control = status.controls[group] {
-                    let watts = status.watts(of: group).formatted(.watts())
-                    Toggle("\(names.title(of: group))   \(watts)",
+                    let state = charger.isSwitching(group)
+                        ? "waiting" : status.watts(of: group).formatted(.watts())
+                    Toggle("\(names.title(of: group))   \(state)",
                            isOn: Binding { control.isOn } set: {
                                charger.perform(.switchPort(group, on: $0))
                            })

@@ -103,6 +103,8 @@ import Observation
     private var failures = 0
     private var target: UUID?
     private var transfer: PictureTransfer?
+    /// In the order they were sent.
+    private var unanswered: [Request] = []
 
     @ObservationIgnored private let radio: any Radio
     @ObservationIgnored private let defaults: UserDefaults
@@ -110,8 +112,6 @@ import Observation
     @ObservationIgnored private var session: Session?
     /// The status without changes the charger may not have got.
     @ObservationIgnored private var confirmed: ChargerStatus?
-    /// In the order they were sent.
-    @ObservationIgnored private var unanswered: [Request] = []
     @ObservationIgnored private var watchdog: Task<Void, Never>?
     @ObservationIgnored private var polling: Task<Void, Never>?
     @ObservationIgnored private var refresh: Task<Void, Never>?
@@ -173,6 +173,13 @@ import Observation
         }
         status?.apply(command)
         send(command, byUser: byUser)
+    }
+
+    /// Whether the charger still has to confirm that it turned a port on or off.
+    package func isSwitching(_ group: PortGroup) -> Bool {
+        unanswered.contains {
+            if case .switchPort(group, _) = $0.command { true } else { false }
+        }
     }
 
     // MARK: Connection

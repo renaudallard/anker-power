@@ -24,6 +24,7 @@
  */
 
 import Foundation
+import Observation
 import Testing
 @testable import ChargerKit
 
@@ -58,6 +59,8 @@ import Testing
         try #require(isDone(), comment ?? "stuck as \(charger.state)",
                      sourceLocation: sourceLocation)
     }
+
+    private var switching: [PortGroup] { PortGroup.allCases.filter(charger.isSwitching) }
 
     /// Lets the charger accept and remember this client.
     private func becomeReady() async throws {
@@ -388,6 +391,55 @@ import Testing
         #expect(charger.status?.brightness == 60)
         radio.listener?(.disconnected)
         #expect(charger.trouble == nil)
+    }
+
+    /// The charger may take many seconds to follow.
+    @Test(arguments: [true, false]) func tellsWhichPortsAreSwitching(byUser: Bool) async throws {
+        try await becomeReady()
+        radio.holdsAnswers = true
+        try radio.push(0x301)
+        try await wait { radio.count(of: .readStatus) == 2 }
+        charger.perform(.switchPort(.c1, on: false), byUser: byUser)
+        charger.perform(.switchPort(.a, on: false), byUser: byUser)
+        charger.perform(.setBrightness(80), byUser: byUser)
+        #expect(switching == [.c1, .a])
+        // This status and clock are older than the changes.
+        for _ in 0..<2 {
+            radio.releaseAnswer()
+            #expect(switching == [.c1, .a])
+        }
+        await confirmation { isTold in
+            withObservationTracking { _ = switching } onChange: { isTold() }
+            radio.releaseAnswer()
+        }
+        #expect(switching == [.a])
+        #expect(charger.status?.controls[.c1]?.isOn == false)
+        radio.listener?(.disconnected)
+        #expect(switching.isEmpty)
+    }
+
+    @Test func waitsForLastOfManySwitches() async throws {
+        try await becomeReady()
+        radio.holdsAnswers = true
+        for isOn in [false, true, false] {
+            charger.perform(.switchPort(.c1, on: isOn))
+        }
+        for _ in 0..<2 {
+            radio.releaseAnswer()
+            #expect(switching == [.c1])
+            #expect(charger.status?.controls[.c1]?.isOn == false)
+        }
+        radio.releaseAnswer()
+        #expect(switching.isEmpty)
+    }
+
+    @Test func endsWaitForRefusedSwitch() async throws {
+        try await becomeReady()
+        radio.charger.refused = [Command.switchPort(.c1, on: false).message]
+        charger.perform(.switchPort(.c1, on: false))
+        #expect(switching == [.c1])
+        try await wait { charger.trouble == .refused }
+        #expect(switching.isEmpty)
     }
 
     @Test func noticesLossDuringRequest() async throws {
