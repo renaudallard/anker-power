@@ -23,6 +23,7 @@
  * SUCH DAMAGE.
  */
 
+import Foundation
 import Testing
 @testable import ChargerKit
 
@@ -134,6 +135,47 @@ import Testing
             #expect(draft.limits.bytes == hex(bytes))
             draft.endsByItself.toggle()
             #expect(draft.limits.bytes == [3, isOn ? 0 : 1] + hex("46412d2d18"))
+        }
+    }
+
+    /// They may be used with another charger, or after an update of its firmware.
+    @Test func adaptsSavedLimits() throws {
+        let with = try limits("0101 460f001e18", "2a0000020000000000040000")
+        let without = try limits("0201 460f001e18")
+        let other = try limits("0500 0f0f0f0f0f", "020000020000020000020000")
+        #expect(with.adapted(to: with) == with)
+        #expect(with.adapted(to: without) == without)
+        #expect(with.adapted(to: other).bytes == hex("0501 460f001e18"))
+        #expect(with.adapted(to: other).protocolBytes == with.protocolBytes)
+        #expect(without.adapted(to: other).bytes == hex("0501 460f001e18"))
+        #expect(without.adapted(to: other).protocolBytes == hex("3b00000200000000000b0000"))
+    }
+
+    @Test func savesLimitsByName() throws {
+        let desk = try limits("0101 460f001e18", "2a0000020000000000040000")
+        let travel = try limits("0000 8c6400000f")
+        var saved = SavedLimits(Data())
+        #expect(saved.names.isEmpty)
+        for name in ["Desk 10", "desk 9", "R\u{e9}union \"1\""] { saved[name] = desk }
+        saved["desk 9"] = travel
+        saved = SavedLimits(saved.data)
+        #expect(saved.names == ["desk 9", "Desk 10", "R\u{e9}union \"1\""])
+        #expect(saved["desk 9"] == travel)
+        #expect(saved["Desk 10"] == desk)
+        #expect(saved["Travel"] == nil)
+        saved["Desk 10"] = nil
+        #expect(SavedLimits(saved.data).names == ["desk 9", "R\u{e9}union \"1\""])
+    }
+
+    @Test func skipsUnreadableSavedLimits() throws {
+        let data = Data(#"{"Short": [1, 0, 70], "": [], "Good": [1, 0, 70, 0, 0, 0, 0, 59]}"#.utf8)
+        var saved = SavedLimits(data)
+        #expect(saved.names == ["Good"])
+        #expect(try saved["Good"] == limits("0100 4600000000"))
+        saved["New"] = saved["Good"]
+        #expect(String(decoding: saved.data, as: UTF8.self).contains("Short"))
+        for text in ["", "{", "[]", #"{"Big": [256]}"#, #"{"Text": "a"}"#] {
+            #expect(SavedLimits(Data(text.utf8)).names.isEmpty)
         }
     }
 

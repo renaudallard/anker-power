@@ -32,6 +32,7 @@ struct LimitsSection: View {
     let limits: CustomLimits
     /// Nil while the user has not changed any.
     @Binding var draft: LimitsDraft?
+    @Binding var saved: SavedLimits
     let apply: (CustomLimits) -> Void
 
     var body: some View {
@@ -58,6 +59,7 @@ struct LimitsSection: View {
                 Text("The charger then returns to the mode it had before.")
             }
             HStack {
+                SaveButton(limits: shown.limits, saved: $saved)
                 Spacer()
                 Button("Revert") { draft = nil }
                     .disabled(shown.limits == limits)
@@ -103,6 +105,93 @@ struct LimitsSection: View {
         .pickerStyle(.segmented)
         .labelsHidden()
         .fixedSize()
+    }
+}
+
+/// Asks for a name and saves the limits under it.
+private struct SaveButton: View {
+    @State private var isOpen = false
+    @State private var name = ""
+    let limits: CustomLimits
+    @Binding var saved: SavedLimits
+
+    var body: some View {
+        Button("Save As\u{2026}") {
+            name = ""
+            isOpen = true
+        }
+        .disabled(!limits.isValid)
+        .popover(isPresented: $isOpen) {
+            Form {
+                Section {
+                    TextField("Name", text: $name)
+                    HStack {
+                        Spacer()
+                        Button("Save") {
+                            saved[trimmed] = limits
+                            isOpen = false
+                        }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(trimmed.isEmpty)
+                    }
+                } footer: {
+                    if saved[trimmed] != nil {
+                        Text("Replaces the limits you saved under this name.")
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .frame(width: 320)
+        }
+    }
+
+    private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+}
+
+struct SavedLimitsSection: View {
+    @Binding var saved: SavedLimits
+    /// Those of the charger.
+    let limits: CustomLimits
+    let isInUse: Bool
+    let use: (CustomLimits) -> Void
+
+    var body: some View {
+        Section("Saved limits") {
+            ForEach(saved.names, id: \.self) { name in
+                if let choice = saved[name]?.adapted(to: limits) {
+                    LabeledContent {
+                        if isInUse, choice == limits {
+                            Text("In use")
+                        } else {
+                            Button("Use") { use(choice) }
+                                .accessibilityLabel("Use \(name)")
+                                .disabled(!choice.isValid)
+                        }
+                        DeleteButton(name: name) { saved[name] = nil }
+                    } label: {
+                        Text(name)
+                        Text(choice.summary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct DeleteButton: View {
+    @State private var isAsking = false
+    let name: String
+    let delete: () -> Void
+
+    var body: some View {
+        Button("Delete \(name)", systemImage: "trash") { isAsking = true }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .help("Delete")
+            .confirmationDialog("Delete the saved limits \u{201c}\(name)\u{201d}?",
+                                isPresented: $isAsking) {
+                Button("Delete", role: .destructive, action: delete)
+            }
     }
 }
 

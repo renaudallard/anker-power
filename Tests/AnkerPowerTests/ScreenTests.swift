@@ -126,6 +126,25 @@ import Testing
         try await draw("charging-\(mode)", ChargingView(status: try status(mode: mode)))
     }
 
+    @Test func drawsSavedLimits() async throws {
+        let suite = "ScreenTests-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let limits = try #require(try status().limits)
+        var draft = LimitsDraft(limits)
+        for (group, watts) in [(PortGroup.c1, 100), (.c3, 0), (.c4, 0)] {
+            draft[watts: group] = watts
+        }
+        var saved = SavedLimits(Data())
+        saved["Desk"] = limits
+        saved["Travel"] = draft.limits
+        defaults.set(saved.data, forKey: ChargingView.savedKey)
+        for mode in [ChargingMode.automatic, .custom] {
+            let view = ChargingView(status: try status(mode: mode)).defaultAppStorage(defaults)
+            try await draw("saved-\(mode)", height: 860, view)
+        }
+    }
+
     @Test func tellsChangesOfLimits() throws {
         let limits = try #require(try status().limits)
         var draft = LimitsDraft(limits)

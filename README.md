@@ -35,7 +35,8 @@ in the version sold outside mainland China.
 - **Timer and schedule** - turn a port off after a while, or on and off at set times
 - **CPU temperature** - turn chosen ports on and off by the temperature of your Mac, for a
   fan or to stop charging when it gets hot
-- **Charging modes** - automatic, port priority, dual laptop, low power or your own limits
+- **Charging modes** - automatic, port priority, dual laptop, low power or your own limits,
+  which you can save under a name
 - **Fast charging protocols** - turn PPS, UFCS and others on or off for each USB-C port in
   your own limits
 - **Compatibility** - the "Maximum compatibility" and "Identify devices" switches
@@ -90,6 +91,9 @@ PD 12 V and the PPS ranges can be on.
 A port set to 0 W is off. With "Leave these limits when a port set to off is used", the charger
 returns to the mode it had before when you charge something on such a port.
 
+Save As keeps the limits, with their protocols, under a name on your Mac. They then show up
+in the Charging tab, also in the other modes, where Use sends them to the charger.
+
 ### Ports and CPU temperature
 
 The Temperature tab has a switch for each port and two temperatures, one to turn the
@@ -143,6 +147,7 @@ Sources/ChargerKit/
     Clock.swift          Time and time zone for the charger
     Command.swift        What the app can ask of the charger
     Limits.swift         Limits and protocols of the custom mode
+    SavedLimits.swift    Limits with a name
     Report.swift         What messages from the charger mean
     Status.swift         Ports and settings of the charger
     Radio.swift          What is needed from Bluetooth

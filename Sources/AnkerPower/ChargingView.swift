@@ -27,14 +27,18 @@ import ChargerKit
 import SwiftUI
 
 struct ChargingView: View {
+    static let savedKey = "savedLimits"
+
     @Environment(Charger.self) private var charger
     /// Waits for the user to agree, as it interrupts the power.
     @State private var pending: Command?
     /// The limits while the user changes them.
     @State private var draft: LimitsDraft?
+    @AppStorage(Self.savedKey) private var savedData = Data()
     let status: ChargerStatus
 
     var body: some View {
+        let saved = saved
         Form {
             Section {
                 Picker("Mode", selection: mode) {
@@ -50,7 +54,15 @@ struct ChargingView: View {
                 priority
             }
             if status.mode == .custom, let limits = status.limits {
-                LimitsSection(limits: limits, draft: $draft) { pending = .setLimits($0) }
+                LimitsSection(limits: limits, draft: $draft, saved: saved) {
+                    pending = .setLimits($0)
+                }
+            }
+            if let limits = status.limits, !saved.wrappedValue.names.isEmpty {
+                SavedLimitsSection(saved: saved, limits: limits,
+                                   isInUse: status.mode == .custom) {
+                    pending = .setLimits($0)
+                }
             }
             Section {
                 if let isOn = status.maximumCompatibility {
@@ -100,6 +112,12 @@ struct ChargingView: View {
         } message: { command in
             Text(warning(about: command))
         }
+    }
+
+    /// Reads them only once for all that is drawn.
+    private var saved: Binding<SavedLimits> {
+        let limits = SavedLimits(savedData)
+        return Binding { limits } set: { savedData = $0.data }
     }
 
     private func warning(about command: Command) -> String {

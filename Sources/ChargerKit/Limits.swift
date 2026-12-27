@@ -69,7 +69,7 @@ package struct CustomLimits: Hashable, Sendable {
     private static let protocolsSize = 3
 
     /// Which of the profiles in the original app this is.
-    let profile: UInt8
+    private(set) var profile: UInt8
     /// Whether the charger returns to the mode it had before when a port that
     /// is set to zero is used.
     package fileprivate(set) var endsByItself: Bool
@@ -91,6 +91,18 @@ package struct CustomLimits: Hashable, Sendable {
                     rawValue: protocols[Self.protocolsSize * Int(group.rawValue)])
             }
         }
+    }
+
+    /// The same limits for the charger that has the other ones, which may be
+    /// one that does or does not support choosing the protocols.
+    package func adapted(to other: CustomLimits) -> CustomLimits {
+        var new = self
+        new.profile = other.profile
+        new.protocols = [:]
+        for group in other.protocols.keys {
+            new.protocols[group] = protocols[group] ?? .standard(at: watts[group] ?? 0)
+        }
+        return new
     }
 
     package var total: Int { watts.values.reduce(0, +) }
