@@ -102,6 +102,8 @@ struct HistoryContent: View {
 
     private func chart(of spans: [PowerLog.Span], pointed: PowerLog.Span?) -> some View {
         let dates = PowerLog.dates(of: period, until: now)
+        let length = dates.upperBound.timeIntervalSince(dates.lowerBound)
+        let lastLabel = dates.upperBound - 0.1 * length
         let ports = PortGroup.allCases
         return Chart(spans, id: \.dates.lowerBound) { span in
             let values = period.values(of: span.amount)
@@ -113,6 +115,20 @@ struct HistoryContent: View {
             }
         }
         .chartXScale(domain: dates.lowerBound...dates.upperBound)
+        .chartXAxis {
+            AxisMarks { mark in
+                AxisGridLine()
+                AxisTick()
+                // There is no room for a label near the end.
+                if let date = mark.as(Date.self), date < lastLabel {
+                    if period == .day {
+                        AxisValueLabel(format: .dateTime.hour())
+                    } else {
+                        AxisValueLabel()
+                    }
+                }
+            }
+        }
         .chartYAxis { AxisMarks(format: .amount(of: period.unit)) }
         .chartForegroundStyleScale(domain: ports.map(\.name), range: ports.map(\.color))
         // The rows below tell the colors.
