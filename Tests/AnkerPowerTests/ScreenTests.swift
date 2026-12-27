@@ -60,6 +60,7 @@ import Testing
         (0xba, [0x3b, 0, 0, 0x3b, 0, 0, 0x3b, 0, 0, 0x3b, 0, 0]), (0xbb, [1]),
         (0xbd, [0xac, 0x05, 0, 0, 0xe8, 0x04, 0, 0]
             + [0xfa, 0xff, 0xfb, 0xff, 0xfa, 0xff, 0xfb, 0xff]),
+        (0xbe, [0x01, 0x00, 0x4d, 0x00] + Array(repeating: 0xff, count: 12)),
         (0xbf, [1]),
     ]
 
@@ -168,6 +169,25 @@ import Testing
         let draft = LimitsDraft(limits)
         try await draw("protocols", ProtocolsView(group: .c1, draft: .constant(draft)))
         #expect(ChargingProtocols.all.allSatisfy { !$0.name.isEmpty && !$0.advice.isEmpty })
+    }
+
+    @Test func namesDevices() async throws {
+        let status = try status()
+        #expect(status.device(on: .c1) == "MacBook Pro 14\" M5 (2025)")
+        #expect(status.device(on: .c2) == "Samsung")
+        #expect(status.device(on: .c3) == nil)
+        for (brand, number, name) in [
+            (0x1, 0x1, "iPhone 12 series"), (0x1, 0x25, "iPad Air 4 (2020)"),
+            (0x1, 0x54, "HomePod Mini"), (0x1, 0x62, "iPhone Duo"), (0x1, 0x0, nil),
+            (0x1, 0x63, nil), (0x1, 0xffff, nil), (0xa, 0x4, "Anker Power Bank 5K"),
+            (0xa, 0x3, nil), (0xe, 0x5, "YOGA Air 15s (2025)"), (0xe, 0x6, nil), (0x2, 0x1, nil),
+        ] as [(UInt16, UInt16, String?)] {
+            #expect(DeviceModel(brand: brand, number: number).name == name)
+        }
+        for brand in DeviceModel.known {
+            #expect(Set(brand.names).count == brand.names.count)
+        }
+        try await draw("devices", KnownDevicesView())
     }
 
     @Test func drawsTemperature() async throws {

@@ -64,6 +64,7 @@ import Testing
         #expect(c3.watts == 1.49)
         #expect(abs(status.watts - 1.59) < 0.001)
         #expect(status.vendors == [.c3: 0x05ac, .c4: 0x05ac])
+        #expect(status.models == [.c3: DeviceModel(brand: 0x01, number: 0x25)])
     }
 
     @Test func readsControls() throws {
@@ -113,6 +114,7 @@ import Testing
         let live = try #require(Fields(hex("""
             a10131 a2080401204e88131027 a3080400000000000000
             a81104ac050871fafffbff0000000000000000
+            a911040a000400ffffffffffffffff02000000
             """)))
         status.update(live: live)
         #expect(status.readings[.c1]?.watts == 100)
@@ -120,6 +122,8 @@ import Testing
         #expect(status.readings[.c1]?.amperes == 5)
         #expect(status.readings[.c3]?.watts == 1.49)
         #expect(status.vendors == [.c1: 0x05ac])
+        #expect(status.models == [.c1: DeviceModel(brand: 0x0a, number: 0x04),
+                                  .c4: DeviceModel(brand: 0x02, number: 0x00)])
         #expect(status.brightness == 60)
     }
 
@@ -171,6 +175,7 @@ import Testing
         #expect(status.brightness == nil)
         #expect(status.maximumCompatibility == nil)
         #expect(status.vendors.isEmpty)
+        #expect(status.models.isEmpty)
     }
 
     /// Cuts every value short in turn. None may crash, whatever is missing.

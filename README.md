@@ -29,6 +29,8 @@ in the version sold outside mainland China.
 ## Features
 
 - **Live readings** - power, voltage and current of each port, with the total in the menu bar
+- **Device names** - which phone, tablet or laptop is on a USB-C port if the charger
+  recognizes it, or else its maker if known. The Charging tab lists all it can recognize
 - **Power history** - the power of the last 24 hours and the energy per day or month, for
   each USB-C port and the two USB-A ports together
 - **Port switches** - turn USB-C ports on and off one by one, and the two USB-A ports together
@@ -166,6 +168,7 @@ Sources/AnkerPower/
     TimesView.swift      Timer and schedule
     ChargingView.swift   Charging mode and priority
     LimitsView.swift     Limits and protocols of the custom mode
+    DeviceModels.swift   Names of the devices the charger recognizes
     TemperatureView.swift Ports that follow the CPU temperature
     CPUThermometer.swift The CPU temperature for the thermostat
     DisplayView.swift    Display and dial

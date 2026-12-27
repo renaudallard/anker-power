@@ -162,8 +162,13 @@ extension TemperatureRule {
 }
 
 extension ChargerStatus {
-    /// Who made the device on a port, from its USB vendor number.
-    func maker(on port: ChargerPort) -> String? {
+    /// The device on a port, or else who made it.
+    func device(on port: ChargerPort) -> String? {
+        models[port]?.name ?? maker(on: port)
+    }
+
+    /// From the USB vendor number.
+    private func maker(on port: ChargerPort) -> String? {
         switch vendors[port] {
         case 0x03f0: "HP"
         case 0x045e: "Microsoft"

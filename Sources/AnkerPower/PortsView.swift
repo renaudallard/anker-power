@@ -113,7 +113,7 @@ private struct PortRow: View {
             return prefix + "nothing connected"
         }
         let watts = group.ports.count > 1 ? reading.watts.formatted(.watts()) : nil
-        let values = [status.maker(on: port), watts, reading.volts.formatted(.volts),
+        let values = [status.device(on: port), watts, reading.volts.formatted(.volts),
                       reading.amperes.formatted(.amperes)]
         return prefix + values.compactMap(\.self).joined(separator: " \u{b7} ")
     }

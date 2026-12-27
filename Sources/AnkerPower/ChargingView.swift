@@ -32,6 +32,7 @@ struct ChargingView: View {
     @Environment(Charger.self) private var charger
     /// Waits for the user to agree, as it interrupts the power.
     @State private var pending: Command?
+    @State private var showsDevices = false
     /// The limits while the user changes them.
     @State private var draft: LimitsDraft?
     @AppStorage(Self.savedKey) private var savedData = Data()
@@ -89,6 +90,8 @@ struct ChargingView: View {
                             has trouble charging.
                             """)
                     }
+                    Button("Show Devices It Can Recognize") { showsDevices = true }
+                        .popover(isPresented: $showsDevices) { KnownDevicesView() }
                 }
             } footer: {
                 if status.maximumCompatibility != nil, status.identifiesDevices != nil {

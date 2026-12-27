@@ -122,6 +122,25 @@ package enum ScreenTimeout: UInt8, CaseIterable, Sendable {
     case never, thirtySeconds, oneMinute, fiveMinutes, thirtyMinutes
 }
 
+/// A device the charger recognized, by the numbers it gives brands and models.
+package struct DeviceModel: Equatable, Sendable {
+    private static let unknown: UInt16 = 0xffff
+
+    package let brand: UInt16
+    package let number: UInt16
+
+    package init(brand: UInt16, number: UInt16) {
+        self.brand = brand
+        self.number = number
+    }
+
+    init?(_ bytes: ArraySlice<UInt8>) {
+        self.init(brand: UInt16(littleEndian: bytes),
+                  number: UInt16(littleEndian: bytes.dropFirst(2)))
+        guard brand != Self.unknown else { return nil }
+    }
+}
+
 /// Everything the charger tells about itself. Settings it does not support are
 /// nil.
 package struct ChargerStatus: Equatable, Sendable {
@@ -151,6 +170,7 @@ package struct ChargerStatus: Equatable, Sendable {
     package private(set) var controls: [PortGroup: PortControl] = [:]
     /// USB vendor numbers of the devices on the USB-C ports.
     package private(set) var vendors: [ChargerPort: UInt16] = [:]
+    package private(set) var models: [ChargerPort: DeviceModel] = [:]
     package private(set) var mode: ChargingMode?
     package private(set) var limits: CustomLimits?
     package private(set) var isUpdating: Bool
@@ -206,6 +226,7 @@ package struct ChargerStatus: Equatable, Sendable {
             identifiesDevices = fields.byte(0xbf).map { $0 == 1 }
         }
         readVendors(fields.typed(0xbd))
+        readModels(fields.typed(0xbe))
     }
 
     /// Takes over the values the charger sends about once a second.
@@ -216,6 +237,7 @@ package struct ChargerStatus: Equatable, Sendable {
             }
         }
         readVendors(fields.typed(0xa8))
+        readModels(fields.typed(0xa9))
     }
 
     /// Assumes that the charger follows a command, until it tells.
@@ -258,10 +280,23 @@ package struct ChargerStatus: Equatable, Sendable {
     }
 
     private mutating func readVendors(_ bytes: [UInt8]?) {
-        guard let bytes, bytes.count >= 16 else { return }
-        for (index, port) in [ChargerPort.c1, .c2, .c3, .c4].enumerated() {
-            let vendor = UInt16(littleEndian: bytes[(4 * index)...])
+        for (port, bytes) in Self.devices(bytes) {
+            let vendor = UInt16(littleEndian: bytes)
             vendors[port] = vendor == 0 || vendor == Self.noVendor ? nil : vendor
+        }
+    }
+
+    private mutating func readModels(_ bytes: [UInt8]?) {
+        for (port, bytes) in Self.devices(bytes) {
+            models[port] = DeviceModel(bytes)
+        }
+    }
+
+    /// Vendors and models both take four bytes for each USB-C port.
+    private static func devices(_ bytes: [UInt8]?) -> [(ChargerPort, ArraySlice<UInt8>)] {
+        guard let bytes, bytes.count >= 16 else { return [] }
+        return [ChargerPort.c1, .c2, .c3, .c4].enumerated().map { index, port in
+            (port, bytes[(4 * index)..<(4 * index + 4)])
         }
     }
 }
