@@ -132,11 +132,10 @@ made it for. The port stays as it is when you turn the rule off or quit the app.
 
 ## Status
 
-This is a first version. The code that talks to the charger was tested with
-firmware 2.1.1.6, from a Linux machine: connecting, the status and the live
-readings. The app itself, the power history and the commands that change settings
-were not tried on a charger yet, and reading the CPU temperature was not tried on a
-real Mac.
+The code that talks to the charger was tested with firmware 2.1.1.6, from a Linux
+machine: connecting, the status and the live readings. The app itself, the power
+history, the clock and the commands that change settings were not tried on a charger
+yet, and reading the CPU temperature was not tried on a real Mac.
 
 ## Build from source
 
