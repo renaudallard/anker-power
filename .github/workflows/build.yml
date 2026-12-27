@@ -24,9 +24,14 @@ jobs:
           test "$GITHUB_REF_NAME" = "v$version"
 
       - name: Run tests
+        run: swift test --skip AnkerPowerTests
+
+      # Drawing the screens keeps the tests with time limits waiting.
+      - name: Run tests of the app
+        if: ${{ !cancelled() }}
         run: |
           mkdir -p .build/screens
-          SCREENS="$PWD/.build/screens" swift test
+          SCREENS="$PWD/.build/screens" swift test --filter AnkerPowerTests
 
       - name: Upload screens
         if: always()
