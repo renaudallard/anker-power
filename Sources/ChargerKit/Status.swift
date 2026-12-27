@@ -127,15 +127,19 @@ package struct PortControl: Equatable, Sendable {
     package var timerRemaining: UInt32
     package var hasPriority: Bool
 
-    init?(_ bytes: [UInt8]?) {
-        guard let bytes, bytes.count >= 19 else { return nil }
+    init?(_ bytes: [UInt8]?, from model: ChargerModel) {
+        // Without schedules the timer follows the switch.
+        let timer = model.hasSchedules ? 9 : 1
+        guard let bytes, bytes.count >= timer + 10 else { return nil }
         isOn = bytes[0] == 1
-        turnOn = Schedule(bytes[1..<5])
-        turnOff = Schedule(bytes[5..<9])
-        timerIsOn = bytes[9] == 1
-        timerSeconds = UInt32(littleEndian: bytes[10...])
-        timerRemaining = UInt32(littleEndian: bytes[14...])
-        hasPriority = bytes[18] == 2
+        if model.hasSchedules {
+            turnOn = Schedule(bytes[1..<5])
+            turnOff = Schedule(bytes[5..<9])
+        }
+        timerIsOn = bytes[timer] == 1
+        timerSeconds = UInt32(littleEndian: bytes[(timer + 1)...])
+        timerRemaining = UInt32(littleEndian: bytes[(timer + 5)...])
+        hasPriority = model.hasChargingModes && bytes[timer + 9] == 2
     }
 }
 
@@ -143,8 +147,8 @@ package enum ChargingMode: UInt8, CaseIterable, Sendable {
     case automatic = 1, priority, dualLaptop, lowCurrent, custom
 }
 
-package enum ScreenTimeout: UInt8, CaseIterable, Sendable {
-    case never, thirtySeconds, oneMinute, fiveMinutes, thirtyMinutes
+package enum ScreenTimeout: Sendable {
+    case never, thirtySeconds, oneMinute, fiveMinutes, thirtyMinutes, twelveHours
 }
 
 /// A device the charger recognized, by the numbers it gives brands and models.
@@ -190,8 +194,11 @@ package struct ChargerStatus: Equatable, Sendable {
 
     private static let noVendor: UInt16 = 0xfffa
 
+    package let model: ChargerModel
     package private(set) var firmware: String
-    package private(set) var faults: Faults
+    package private(set) var faults: Faults = []
+    /// A problem that only has a number, or zero.
+    package private(set) var errorCode: UInt8 = 0
     package private(set) var readings: [ChargerPort: PortReading] = [:]
     package private(set) var controls: [PortGroup: PortControl] = [:]
     /// USB vendor numbers of the devices on the USB-C ports.
@@ -199,7 +206,7 @@ package struct ChargerStatus: Equatable, Sendable {
     package private(set) var models: [ChargerPort: DeviceModel] = [:]
     package private(set) var mode: ChargingMode?
     package private(set) var limits: CustomLimits?
-    package private(set) var isUpdating: Bool
+    package private(set) var isUpdating = false
     package private(set) var screenTimeout: ScreenTimeout?
     package private(set) var brightness: Int?
     package private(set) var knobIsReversed: Bool?
@@ -208,7 +215,7 @@ package struct ChargerStatus: Equatable, Sendable {
     package var clock: ClockDisplay?
     package private(set) var clockHours: ClockHours?
     /// Whether the clock can show a picture of the user.
-    package private(set) var takesPictures: Bool
+    package private(set) var takesPictures = false
     package private(set) var maximumCompatibility: Bool?
     package private(set) var identifiesDevices: Bool?
 
@@ -219,25 +226,40 @@ package struct ChargerStatus: Equatable, Sendable {
     }
 
     /// Reads the answer to a status request.
-    init?(_ fields: Fields) {
+    init?(_ fields: Fields, from model: ChargerModel) {
         guard let version = fields.number(0xa2) else { return nil }
+        self.model = model
         let digits = String(version)
         firmware = (String(repeating: "0", count: max(0, 4 - digits.count)) + digits)
             .map(String.init).joined(separator: ".")
-        faults = Faults(rawValue: fields.number(0xa3) ?? 0)
-        isUpdating = fields.typed(0xb2)?.first == 1
 
-        for port in ChargerPort.allCases {
-            guard let reading = PortReading(fields.typed(0xa4 + UInt8(port.rawValue))) else {
-                return nil
-            }
+        let layout = model.layout
+        for port in model.ports {
+            guard let reading = PortReading(
+                fields.typed(layout.readings + UInt8(port.rawValue))) else { return nil }
             readings[port] = reading
         }
-        for group in PortGroup.allCases {
-            controls[group] = PortControl(fields.typed(0xaa + group.rawValue))
+        for group in model.groups {
+            controls[group] = PortControl(fields.typed(layout.controls + group.rawValue),
+                                          from: model)
         }
+        brightness = fields.byte(layout.brightness).map(Int.init)
+        if let number = fields.byte(layout.screenTimeout).map({ Int($0 & 0x0f) }),
+           model.screenTimeouts.indices.contains(number) {
+            screenTimeout = model.screenTimeouts[number]
+        }
+        readVendors(fields.raw(layout.vendors))
 
-        screenTimeout = fields.byte(0xb0).flatMap { ScreenTimeout(rawValue: $0 & 0x0f) }
+        switch model {
+        case .a2345: readFeatures(fields)
+        case .a2687: errorCode = fields.byte(0xa4) ?? 0
+        }
+    }
+
+    /// What only the 250 W charger has.
+    private mutating func readFeatures(_ fields: Fields) {
+        faults = Faults(rawValue: fields.number(0xa3) ?? 0)
+        isUpdating = fields.typed(0xb2)?.first == 1
         mode = fields.byte(0xb1).flatMap(ChargingMode.init)
         let capabilities = Capabilities(rawValue: fields.number(0xb7) ?? 0)
         takesPictures = capabilities.contains(.pictures)
@@ -246,7 +268,6 @@ package struct ChargerStatus: Equatable, Sendable {
                 limits: fields.typed(0xb8),
                 protocols: capabilities.contains(.protocols) ? fields.typed(0xba) : nil)
         }
-        brightness = fields.byte(0xb3).map(Int.init)
         knobIsReversed = fields.byte(0xb4).map { $0 == 1 }
         if capabilities.contains(.clock) {
             uses24Hours = fields.byte(0xb5).map { $0 == 1 }
@@ -258,19 +279,42 @@ package struct ChargerStatus: Equatable, Sendable {
         if capabilities.contains(.identification) {
             identifiesDevices = fields.byte(0xbf).map { $0 == 1 }
         }
-        readVendors(fields.typed(0xbd))
-        readModels(fields.typed(0xbe))
+        readModels(fields.raw(0xbe))
     }
 
     /// Takes over the values the charger sends about once a second.
     mutating func update(live fields: Fields) {
-        for port in ChargerPort.allCases {
-            if let reading = PortReading(fields.typed(0xa2 + UInt8(port.rawValue))) {
+        let layout = model.layout
+        for port in model.ports {
+            if let reading = PortReading(fields.typed(layout.liveReadings + UInt8(port.rawValue))) {
                 readings[port] = reading
             }
         }
-        readVendors(fields.typed(0xa8))
-        readModels(fields.typed(0xa9))
+        readVendors(fields.raw(layout.liveVendors))
+        if model == .a2345 { readModels(fields.raw(0xa9)) }
+    }
+
+    /// Counts the timers down, as the charger may not tell.
+    mutating func letPass(seconds: Int64) {
+        for (group, control) in controls where control.timerIsOn {
+            let isOver = control.timerRemaining <= seconds
+            controls[group]?.timerRemaining = isOver ? 0 : control.timerRemaining - UInt32(seconds)
+            controls[group]?.timerIsOn = !isOver
+            if isOver { controls[group]?.isOn = false }
+        }
+    }
+
+    /// Takes what the charger told before for old, unless it changes.
+    mutating func keep(_ known: ChargerStatus, unlessChangedSince told: ChargerStatus) {
+        if screenTimeout == told.screenTimeout { screenTimeout = known.screenTimeout }
+        if brightness == told.brightness { brightness = known.brightness }
+        if vendors == told.vendors { vendors = known.vendors }
+        for (port, reading) in readings where reading == told.readings[port] {
+            readings[port] = known.readings[port]
+        }
+        for (group, control) in controls where control == told.controls[group] {
+            controls[group] = known.controls[group]
+        }
     }
 
     /// Assumes that the charger follows a command, until it tells.
@@ -280,6 +324,11 @@ package struct ChargerStatus: Equatable, Sendable {
             break
         case .switchPort(let group, let on):
             controls[group]?.isOn = on
+            if !on {
+                // The timer ends with the power.
+                controls[group]?.timerIsOn = false
+                controls[group]?.timerRemaining = 0
+            }
         case .setTimer(let group, let on, let seconds):
             controls[group]?.timerIsOn = on
             controls[group]?.timerSeconds = seconds
@@ -321,23 +370,27 @@ package struct ChargerStatus: Equatable, Sendable {
         }
     }
 
-    private mutating func readVendors(_ bytes: [UInt8]?) {
-        for (port, bytes) in Self.devices(bytes) {
+    private mutating func readVendors(_ value: [UInt8]?) {
+        for (port, bytes) in devices(value) {
             let vendor = UInt16(littleEndian: bytes)
             vendors[port] = vendor == 0 || vendor == Self.noVendor ? nil : vendor
         }
     }
 
-    private mutating func readModels(_ bytes: [UInt8]?) {
-        for (port, bytes) in Self.devices(bytes) {
+    private mutating func readModels(_ value: [UInt8]?) {
+        for (port, bytes) in devices(value) {
             models[port] = DeviceModel(bytes)
         }
     }
 
-    /// Vendors and models both take four bytes for each USB-C port.
-    private static func devices(_ bytes: [UInt8]?) -> [(ChargerPort, ArraySlice<UInt8>)] {
-        guard let bytes, bytes.count >= 16 else { return [] }
-        return [ChargerPort.c1, .c2, .c3, .c4].enumerated().map { index, port in
+    /// Vendors and models both take four bytes for each USB-C port. Some 160 W
+    /// chargers leave out the type byte before them.
+    private func devices(_ value: [UInt8]?) -> [(ChargerPort, ArraySlice<UInt8>)] {
+        let ports = model.ports.filter(\.group.isUSBC)
+        let length = 4 * ports.count
+        guard let value, value.count >= length else { return [] }
+        let bytes = value.count == length ? value : Array(value.dropFirst())
+        return ports.enumerated().map { index, port in
             (port, bytes[(4 * index)..<(4 * index + 4)])
         }
     }

@@ -78,6 +78,9 @@ struct Fields: Equatable, Sendable {
 
 /// Builds the payload of a message.
 struct FieldWriter {
+    /// The type of a value that is neither text nor a number.
+    static let block: UInt8 = 0x04
+
     private(set) var bytes: [UInt8] = []
 
     init() {}
@@ -95,7 +98,7 @@ struct FieldWriter {
         case 1: 0x01
         case 2: 0x02
         case 4: 0x03
-        default: 0x04
+        default: Self.block
         }
         raw(tag, [type] + value)
     }

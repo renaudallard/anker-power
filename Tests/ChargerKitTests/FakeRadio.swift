@@ -71,6 +71,7 @@ import Foundation
         connections += 1
         connectionTimes.append(.now)
         charger.cipher = .opening
+        charger.told = nil
         post(.reached)
         if failures > 0 {
             failures -= 1
@@ -116,7 +117,7 @@ import Foundation
     func push(_ message: UInt16, _ fields: String = "") throws {
         let status = message & Frame.response != 0 ? "00" : ""
         post(.received(try charger.seal(
-            Frame.session, message, hex(status + "a10131" + fields))))
+            charger.channel, message, hex(status + "a10131" + fields))))
     }
 
     func count(of command: Command) -> Int {

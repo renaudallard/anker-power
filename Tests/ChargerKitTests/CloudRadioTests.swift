@@ -32,6 +32,7 @@ import Testing
     private let web = FakeWeb()
     private let wire = FakeWire()
     private let vault = FakeVault()
+    private var account: CloudAccount
     private let defaults: UserDefaults
     private let suite = "CloudRadioTests-\(UUID())"
     private var radio: CloudRadio
@@ -39,7 +40,8 @@ import Testing
 
     init() throws {
         defaults = try #require(UserDefaults(suiteName: suite))
-        radio = CloudRadio(api: web.api, wire: wire, vault: vault, timing: Self.timing())
+        account = CloudAccount(api: web.api, vault: vault)
+        radio = CloudRadio(account: account, wire: wire, timing: Self.timing())
         charger = Charger(radio: radio, defaults: defaults, timing: Self.chargerTiming)
     }
 
@@ -67,8 +69,13 @@ import Testing
         try #require(isDone(), "stuck as \(charger.state)", sourceLocation: sourceLocation)
     }
 
+    private func signIn() async throws {
+        try await account.signIn(email: "a@b.c", password: "p", country: "BE")
+        charger.start()
+    }
+
     private func becomeReady() async throws {
-        try await radio.signIn(email: "a@b.c", password: "p", country: "BE")
+        try await signIn()
         try await wait { !charger.found.isEmpty }
         charger.choose(charger.found[0])
         try await wait { charger.status != nil }
@@ -78,7 +85,8 @@ import Testing
     /// Like the next start of the program.
     private func restart(timing: CloudRadio.Timing = CloudRadioTests.timing()) {
         charger.use(FakeRadio())
-        radio = CloudRadio(api: web.api, wire: wire, vault: vault, timing: timing)
+        account = CloudAccount(api: web.api, vault: vault)
+        radio = CloudRadio(account: account, wire: wire, timing: timing)
         charger = Charger(radio: radio, defaults: defaults, timing: Self.chargerTiming)
     }
 
@@ -183,11 +191,25 @@ import Testing
         try await wait { charger.state == .ready }
     }
 
-    @Test func dropsLoginAfterChangeOfWay() async throws {
-        let login = Task { try await radio.signIn(email: "a@b.c", password: "p", country: "BE") }
-        charger.use(FakeRadio())
-        try await login.value
+    @Test func dropsCancelledLogin() async {
+        let login = Task { try await signIn() }
+        login.cancel()
+        await #expect(throws: CancellationError.self) { try await login.value }
         #expect(web.count(of: "login") == 1)
+        #expect(vault.secret == nil)
+        #expect(charger.state == .off(.signedOut))
+    }
+
+    @Test func keepsAccountBetweenRuns() async throws {
+        #expect(account.user == nil)
+        try await signIn()
+        #expect(account.user == "user")
+        #expect(vault.writes == 1)
+        let later = CloudAccount(api: web.api, vault: vault)
+        #expect(later.user == "user")
+        #expect(vault.writes == 1)
+        later.signOut()
+        #expect(later.user == nil)
         #expect(vault.secret == nil)
     }
 
@@ -214,7 +236,7 @@ import Testing
     @Test func keepsLookingForChargers() async throws {
         let list = web.answers["get_relate_and_bind_devices"]
         web.answers["get_relate_and_bind_devices"] = (200, #"{"code": 0, "data": {"data": []}}"#)
-        try await radio.signIn(email: "a@b.c", password: "p", country: "BE")
+        try await signIn()
         try await wait { web.count(of: "get_relate_and_bind_devices") >= 2 }
         web.isReachable = false
         try await Task.sleep(for: .milliseconds(20))
@@ -228,7 +250,7 @@ import Testing
 
     @Test func asksForLoginWhenSearchIsRefused() async throws {
         web.answers["get_relate_and_bind_devices"] = FakeWeb.signedOut
-        try await radio.signIn(email: "a@b.c", password: "p", country: "BE")
+        try await signIn()
         try await wait { charger.state == .off(.signedOut) }
         #expect(vault.secret == nil)
     }
@@ -274,7 +296,7 @@ import Testing
         charger.listener = { id, _ in told = id }
         charger.use(radio)
         #expect(charger.status == nil)
-        try await radio.signIn(email: "a@b.c", password: "p", country: "BE")
+        try await signIn()
         try await wait { !charger.found.isEmpty }
         #expect(charger.found[0].id != bluetooth.nearby.id)
         charger.choose(charger.found[0])
@@ -307,7 +329,7 @@ import Testing
     /// Nothing is kept yet for a charger that never answered.
     @Test func linksChargerAfterSilenceInCloud() async throws {
         wire.isChargerOnline = false
-        try await radio.signIn(email: "a@b.c", password: "p", country: "BE")
+        try await signIn()
         try await wait { !charger.found.isEmpty }
         charger.choose(charger.found[0])
         try await wait { charger.state == .ready }

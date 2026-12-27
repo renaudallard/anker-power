@@ -56,7 +56,6 @@ package enum Command: Equatable, Sendable {
     case setMaximumCompatibility(Bool)
     case setIdentification(Bool)
 
-    package static let brightnessRange = 20...100
     package static let brightnessStep = 5
     package static let maximumPriorityPorts = 2
     /// The color of the time on the clock.
@@ -89,8 +88,27 @@ package enum Command: Equatable, Sendable {
         }
     }
 
-    var fields: [(tag: UInt8, value: [UInt8])] {
+    /// Adds the values of this command, as the model wants them.
+    func write(to writer: inout FieldWriter, for model: ChargerModel) {
+        if case .setTimer(let group, let on, let seconds) = self, model == .a2687 {
+            // No time turns the timer off. The type is not the one for numbers.
+            writer.typed(0xa2, [group.rawValue])
+            writer.raw(0xa3, [FieldWriter.block] + (on ? seconds : 0).littleEndianBytes)
+            return
+        }
+        for (tag, value) in fields(for: model) {
+            writer.typed(tag, value)
+        }
+    }
+
+    /// Asks the 160 W charger for live readings. With a single number instead,
+    /// the same message turns its screen around.
+    private static let liveReadings: [UInt8] = [1, 0, 3, 0x15, 1, 1, 0, 0, 0]
+
+    private func fields(for model: ChargerModel) -> [(tag: UInt8, value: [UInt8])] {
         switch self {
+        case .readLive where model == .a2687:
+            [(0xa2, Self.liveReadings)]
         case .readStatus, .readLive, .readClock:
             []
         case .switchPort(let group, let on):
@@ -109,9 +127,9 @@ package enum Command: Equatable, Sendable {
         case .setPriority(let groups):
             [(0xa2, [groups.filter(\.isUSBC).reduce(0) { $0 | 1 << $1.rawValue }])]
         case .setScreenTimeout(let timeout):
-            [(0xa2, [timeout.rawValue])]
+            [(0xa2, [UInt8(model.screenTimeouts.firstIndex(of: timeout) ?? 0)])]
         case .setBrightness(let percent):
-            [(0xa2, [Self.validBrightness(percent)])]
+            [(0xa2, [Self.valid(percent, in: model.brightnessRange)])]
         case .setClock(let isOn, let face):
             [(0xa2, [ClockDisplay.flags(isOn: isOn, face)]), (0xa3, face.id),
              (0xa4, face.checksum.littleEndianBytes), (0xa5, Self.white), (0xa6, face.address)]
@@ -133,8 +151,8 @@ package enum Command: Equatable, Sendable {
         }
     }
 
-    private static func validBrightness(_ percent: Int) -> UInt8 {
-        let inRange = min(max(percent, brightnessRange.lowerBound), brightnessRange.upperBound)
+    private static func valid(_ percent: Int, in range: ClosedRange<Int>) -> UInt8 {
+        let inRange = min(max(percent, range.lowerBound), range.upperBound)
         return UInt8(inRange / brightnessStep * brightnessStep)
     }
 }

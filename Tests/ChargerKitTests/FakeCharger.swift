@@ -28,6 +28,7 @@ import CryptoKit
 
 /// Answers a session the way the charger does.
 struct FakeCharger {
+    var model = ChargerModel.a2345
     var secretKey = P256.KeyAgreement.PrivateKey()
     var acceptedTokens: Set<String> = []
     var capabilities = "00 a10102 a202fd00 a30144 a40101 a50102"
@@ -37,6 +38,11 @@ struct FakeCharger {
     /// Seconds to press the dial.
     var window: UInt8 = 30
     var status: [UInt8] = hex("00 a10131")
+    /// What it told first on this connection, as the 160 W charger goes on
+    /// telling that.
+    var told: [UInt8]?
+    /// Leaves these requests without an answer.
+    var ignored: Set<UInt16> = []
     var clock: [UInt8] = hex("00 a10131 a2020180")
     /// The parts of a picture in the order they came.
     var parts: [(index: Int, bytes: [UInt8])] = []
@@ -48,13 +54,19 @@ struct FakeCharger {
 
     var serial = "A2345TESTSERIAL0"
 
+    /// Where answers and other messages come from.
+    var channel: UInt8 { model == .a2345 ? Frame.session : 0x11 }
+
     mutating func answer(_ bytes: [UInt8]) throws -> [UInt8]? {
         guard let frame = Frame(bytes), frame.encrypted != isCloud,
               let fields = Fields(isCloud ? frame.payload : try cipher.open(frame.payload))
         else { return nil }
         requests.append((frame.message, fields))
+        guard !ignored.contains(frame.message) else { return nil }
         var writer = FieldWriter()
         switch frame.message {
+        case 0x022 where refused.contains(frame.message):
+            return try seal(Frame.negotiation, 0x822, [1])
         case 0x001, 0x005, 0x022:
             break
         case 0x003:
@@ -78,14 +90,15 @@ struct FakeCharger {
                 return try seal(Frame.negotiation, 0x827, [9, 0xa1, 2, window, 0])
             }
         case let message where refused.contains(message):
-            return try seal(Frame.session, message | Frame.response, [1])
+            return try seal(channel, message | Frame.response, [1])
         case 0x200:
-            return try seal(Frame.session, 0xa00, status)
+            if model == .a2687 { told = told ?? status }
+            return try seal(channel, 0xa00, told ?? status)
         case 0x202:
-            return try seal(Frame.session, 0xa02, clock)
+            return try seal(channel, 0xa02, clock)
         case 0x220:
             expectedParts = Int(fields.number(0xa8) ?? 0)
-            return try seal(Frame.session, 0xa20, hex("00 a10131"))
+            return try seal(channel, 0xa20, hex("00 a10131"))
         case 0x221:
             guard let index = fields.number(0xa2), let bytes = fields.typed(0xa3) else {
                 return nil
@@ -93,10 +106,10 @@ struct FakeCharger {
             parts.append((Int(index), bytes))
             let next = Int(index) + 1
             guard isTakingParts, next % 10 == 0 || next == expectedParts else { return nil }
-            return try seal(Frame.session, 0xa21, hex("00 a10131 a20302")
+            return try seal(channel, 0xa21, hex("00 a10131 a20302")
                 + UInt16(next).littleEndianBytes)
         default:
-            return try seal(frame.channel, frame.message | Frame.response, hex("00 a10131"))
+            return try seal(channel, frame.message | Frame.response, hex("00 a10131"))
         }
         return try seal(Frame.negotiation, frame.message | Frame.response, [0] + writer.bytes)
     }

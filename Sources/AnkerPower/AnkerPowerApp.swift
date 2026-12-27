@@ -111,13 +111,10 @@ private enum HelpPage: CaseIterable {
         }
     }
 
-    var url: URL {
+    func url(for model: ChargerModel) -> URL {
         switch self {
         case .app: URL(string: "https://github.com/renaudallard/anker-power#usage")!
-        case .manual: URL(string: """
-            https://service.anker.com/article-description/\
-            Anker-Prime-Charger-250W-6-Ports-GaNPrime-User-Guide-A2345
-            """)!
+        case .manual: model.manual
         case .support: URL(string: "https://support.anker.com")!
         }
     }
@@ -149,7 +146,7 @@ private struct MenuContent: View {
 
     var body: some View {
         if charger.state == .ready, let status = charger.status {
-            ForEach(PortGroup.allCases, id: \.self) { group in
+            ForEach(status.model.groups, id: \.self) { group in
                 if let control = status.controls[group] {
                     let state = charger.isSwitching(group)
                         ? "waiting" : status.watts(of: group).formatted(.watts())
@@ -177,7 +174,7 @@ private struct MenuContent: View {
         }
         Menu("Help") {
             ForEach(HelpPage.allCases, id: \.self) { page in
-                Button(page.name) { NSWorkspace.shared.open(page.url) }
+                Button(page.name) { NSWorkspace.shared.open(page.url(for: charger.model)) }
             }
             Divider()
             Button("About Anker Power") {

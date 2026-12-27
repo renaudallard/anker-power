@@ -23,6 +23,7 @@
  * SUCH DAMAGE.
  */
 
+import CryptoKit
 import Foundation
 import Observation
 
@@ -68,6 +69,8 @@ import Observation
         var cloudPoll: Duration = .seconds(15)
         var cloudSilence: Duration = .seconds(45)
         var refresh: Duration = .milliseconds(300)
+        /// Between two requests to a charger that needs it.
+        var spacing: Duration = .milliseconds(400)
         /// How long the last status stays when the connection is lost.
         var memory: Duration = .seconds(15)
         /// The pause after each part of a picture, as in the original app.
@@ -85,6 +88,7 @@ import Observation
 
     private enum Key {
         static let charger = "charger"
+        static let model = "model"
         static let cloudCharger = "cloudCharger"
         static let sameChargers = "sameChargers"
         static let token = "token"
@@ -97,10 +101,14 @@ import Observation
     package private(set) var found: [FoundCharger] = []
     /// Kept for a moment when the connection is lost, so check the state too.
     package private(set) var status: ChargerStatus?
+    /// Of the charger in use, or else of the one used last.
+    package private(set) var model = ChargerModel.a2345
     /// The user interface clears this once the user knows.
     package var trouble: Trouble?
     /// Sent to the charger when it needs it for the clock.
     package var picture: ClockPicture?
+    /// Tells the number of the Anker account, if the user signed in.
+    @ObservationIgnored package var account: (() -> String?)?
     /// Hears of all new readings of the ports.
     @ObservationIgnored package var listener: ((UUID, ChargerStatus) -> Void)?
 
@@ -117,6 +125,10 @@ import Observation
     @ObservationIgnored private var session: Session?
     /// The status without changes the charger may not have got.
     @ObservationIgnored private var confirmed: ChargerStatus?
+    /// The last status of this connection, just as the charger told it.
+    @ObservationIgnored private var told: ChargerStatus?
+    /// Until when the timers in the confirmed status are counted down.
+    @ObservationIgnored private var counted = ContinuousClock.now
     @ObservationIgnored private var watchdog: Task<Void, Never>?
     @ObservationIgnored private var polling: Task<Void, Never>?
     @ObservationIgnored private var refresh: Task<Void, Never>?
@@ -134,6 +146,7 @@ import Observation
         self.radio = radio
         self.defaults = defaults
         self.timing = timing
+        model = rememberedModel
         listen()
     }
 
@@ -153,7 +166,10 @@ import Observation
         reset()
         radio.disconnect()
         failures = 0
-        target = target ?? remembered
+        if target == nil {
+            target = remembered
+            model = rememberedModel
+        }
         connect()
     }
 
@@ -169,17 +185,20 @@ import Observation
         trouble = nil
         state = .off(.notReady)
         self.radio = radio
+        model = rememberedModel
         listen()
     }
 
     package func choose(_ charger: FoundCharger) {
         guard state == .choosing else { return }
         target = charger.id
+        model = charger.model
         connect()
     }
 
     package func forget() {
         defaults.removeObject(forKey: chargerKey)
+        if !isCloud { defaults.removeObject(forKey: Key.model) }
         target = nil
         start()
         trouble = nil
@@ -236,6 +255,7 @@ import Observation
             return
         }
         target = nil
+        model = rememberedModel
         found = []
         state = .choosing
         radio.search()
@@ -254,11 +274,13 @@ import Observation
 
     private func open() {
         guard state == .connecting else { return }
+        told = nil
         if isCloud {
             session = Session(cloudClock: { .now() })
             return becomeReady()
         }
-        let session = Session(token: token) { .now() }
+        let identity = model.knowsAccounts ? account?() ?? tokenLikeAccount : token
+        let session = Session(model: model, token: identity) { .now() }
         self.session = session
         do {
             radio.send(try session.opening())
@@ -270,28 +292,9 @@ import Observation
 
     private func receive(_ packet: [UInt8]) {
         do {
-            guard let output = try session?.receive(packet) else { return }
-            if let answer = output.send {
-                radio.send(answer)
-                watch(for: timing.answer)
-            }
-            switch output.event {
-            case .confirmationNeeded(let seconds):
-                forgetStatus()
-                state = .confirming(until: .now + TimeInterval(seconds))
-                watch(for: .seconds(seconds) + timing.confirmationGrace)
-            case .ready:
-                becomeReady()
-            case .message(let message, let fields):
-                let request = takeRequest(answeredBy: message)
-                if let report = Report(message, fields) {
-                    handle(report, to: request)
-                }
-            case nil:
-                break
-            }
+            if let output = try session?.receive(packet) { follow(output) }
         } catch {
-            if case .confirming = state {
+            if error as? SessionError == .notAccepted {
                 fail(.notConfirmed)
             } else {
                 fail(.notUnderstood)
@@ -299,25 +302,46 @@ import Observation
         }
     }
 
+    private func follow(_ output: Session.Output) {
+        if let answer = output.send {
+            radio.send(answer)
+            watch(for: timing.answer)
+        }
+        switch output.event {
+        case .confirmationNeeded(let seconds):
+            forgetStatus()
+            state = .confirming(until: .now + TimeInterval(seconds))
+            watch(for: .seconds(seconds) + timing.confirmationGrace)
+        case .ready:
+            becomeReady()
+        case .message(let message, let fields):
+            let request = takeRequest(answeredBy: message)
+            if let report = Report(message, fields, from: model) {
+                handle(report, to: request)
+            }
+        case nil:
+            break
+        }
+    }
+
     private func becomeReady() {
         defaults.set(target?.uuidString, forKey: chargerKey)
+        if !isCloud { defaults.set(model.rawValue, forKey: Key.model) }
         state = .ready
         watch(for: silence)
         let pause = isCloud ? timing.cloudPoll : timing.poll
+        let spacing = model.needsPauses ? timing.spacing : nil
         polling = Task { [weak self] in
             while !Task.isCancelled {
-                guard self?.poll() != nil else { return }
+                self?.readSettings()
+                if let spacing { try? await Task.sleep(for: spacing) }
+                guard !Task.isCancelled, self?.send(.readLive) != nil else { return }
                 try? await Task.sleep(for: pause)
             }
         }
     }
 
     private var silence: Duration { isCloud ? timing.cloudSilence : timing.silence }
-
-    private func poll() {
-        readSettings()
-        send(.readLive)
-    }
 
     private func readSettings() {
         send(.readStatus)
@@ -328,6 +352,16 @@ import Observation
         switch report {
         case .status(var status):
             if let target { link(target) }
+            let new = status
+            if model.tellsOldSettings, let told {
+                countTimers()
+                if let confirmed { status.keep(confirmed, unlessChangedSince: told) }
+                // It may never send live readings to somebody else than its owner.
+                failures = 0
+            } else {
+                counted = .now
+            }
+            told = new
             status.clock = confirmed?.clock
             confirmed = status
             self.status = status
@@ -344,6 +378,7 @@ import Observation
             status?.clock = clock
             applyUnanswered()
         case .live(let fields):
+            confirmed?.update(live: fields)
             status?.update(live: fields)
             failures = 0
             tellReadings()
@@ -368,6 +403,7 @@ import Observation
             if id == nil || id == transfer?.picture.id { endTransfer(.noPicture) }
             readStatusSoon()
         case .accepted:
+            countTimers()
             if let request { confirmed?.apply(request.command) }
             readStatusSoon()
         case .refused:
@@ -376,6 +412,13 @@ import Observation
         case .changed:
             readStatusSoon()
         }
+    }
+
+    private func countTimers() {
+        guard model.tellsOldSettings else { return }
+        let seconds = counted.duration(to: .now).components.seconds
+        counted += .seconds(seconds)
+        confirmed?.letPass(seconds: seconds)
     }
 
     /// The charger did not know these yet when it answered.
@@ -476,9 +519,16 @@ import Observation
         watchdog = Task { [weak self] in
             try? await Task.sleep(for: duration)
             guard !Task.isCancelled else { return }
-            self?.radio.disconnect()
-            self?.lost()
+            self?.goOnWithoutAnswer()
         }
+    }
+
+    private func goOnWithoutAnswer() {
+        if state == .connecting, let output = try? session?.skip() {
+            return follow(output)
+        }
+        radio.disconnect()
+        lost()
     }
 
     private func lost() {
@@ -578,6 +628,12 @@ import Observation
         defaults.string(forKey: chargerKey).flatMap(UUID.init)
     }
 
+    /// Versions that did not keep it only knew one, as does the cloud.
+    private var rememberedModel: ChargerModel {
+        isCloud ? .a2345
+            : defaults.string(forKey: Key.model).flatMap(ChargerModel.init) ?? .a2345
+    }
+
     /// The system and the cloud use different numbers for the same charger.
     private var chargerKey: String { isCloud ? Key.cloudCharger : Key.charger }
 
@@ -588,5 +644,10 @@ import Observation
         let token = UUID().uuidString.lowercased()
         defaults.set(token, forKey: Key.token)
         return token
+    }
+
+    /// The 160 W charger refuses what does not look like the number of an account.
+    private var tokenLikeAccount: String {
+        String(SHA256.hash(data: Data(token.utf8)).hexDigits.prefix(40))
     }
 }

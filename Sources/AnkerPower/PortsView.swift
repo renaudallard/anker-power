@@ -27,21 +27,20 @@ import ChargerKit
 import SwiftUI
 
 struct PortsView: View {
-    private static let maximumWatts = Double(CustomLimits.maximumTotal)
-
     let status: ChargerStatus
 
     var body: some View {
+        let maximumWatts = Double(status.model.maximumWatts)
         Form {
             Section {
-                Gauge(value: min(status.watts, Self.maximumWatts), in: 0...Self.maximumWatts) {
+                Gauge(value: min(status.watts, maximumWatts), in: 0...maximumWatts) {
                     LabeledContent("Total") {
                         Text(status.watts, format: .watts()).monospacedDigit()
                     }
                     .font(.headline)
                 }
             }
-            ForEach(PortGroup.allCases, id: \.self) { group in
+            ForEach(status.model.groups, id: \.self) { group in
                 if let control = status.controls[group] {
                     Section {
                         PortRow(group: group, control: control, status: status)
@@ -95,9 +94,10 @@ private struct PortRow: View {
             Button("Name and times of \(group.name)", systemImage: "clock") { showsTimes = true }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
-                .help("Timer, schedule and name")
+                .help(status.model.hasSchedules ? "Timer, schedule and name" : "Timer and name")
                 .popover(isPresented: $showsTimes) {
-                    TimesView(group: group, control: control)
+                    TimesView(group: group, control: control,
+                              hasSchedules: status.model.hasSchedules)
                 }
             Toggle(group.name, isOn: Binding { control.isOn } set: {
                 charger.perform(.switchPort(group, on: $0))

@@ -26,14 +26,33 @@
 import ChargerKit
 import Foundation
 
+/// Keeps nothing.
+@MainActor final class NoVault: Vault {
+    private(set) var reads = 0
+
+    func read() -> Data? {
+        reads += 1
+        return nil
+    }
+
+    func write(_ secret: Data?) {}
+}
+
 /// Never reaches a charger.
 @MainActor final class NoRadio: Radio {
     var listener: ((RadioEvent) -> Void)?
     let isCloud: Bool
     let maximumPacketLength = 0
+    private(set) var connections = 0
+
     init(isCloud: Bool = false) { self.isCloud = isCloud }
     func search() {}
-    func connect(to id: UUID) -> Bool { true }
+
+    func connect(to id: UUID) -> Bool {
+        connections += 1
+        return true
+    }
+
     func send(_ packet: [UInt8]) {}
     func disconnect() {}
 }

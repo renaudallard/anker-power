@@ -35,46 +35,94 @@ import SwiftUI
     /// Nil for Bluetooth.
     private(set) var cloud: CloudRadio?
 
+    /// Whether the user is asked for the account over Bluetooth.
+    var isSigningIn = false
+
+    /// macOS may ask the user about the keychain, so this waits for a need.
+    @ObservationIgnored private(set) lazy var account = cloud?.account ?? makeAccount()
     @ObservationIgnored let charger: Charger
     @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private let makeCloud: @MainActor () -> CloudRadio
+    @ObservationIgnored private var login: Task<Void, any Error>?
+    @ObservationIgnored private let makeAccount: @MainActor () -> CloudAccount
     @ObservationIgnored private let makeBluetooth: @MainActor () -> any Radio
 
     init(charger: Charger, cloud: CloudRadio? = nil, defaults: UserDefaults = .standard,
-         makeCloud: @escaping @MainActor () -> CloudRadio = Route.makeCloud,
+         makeAccount: @escaping @MainActor () -> CloudAccount = Route.makeAccount,
          makeBluetooth: @escaping @MainActor () -> any Radio = { BluetoothRadio() }) {
         self.charger = charger
         self.cloud = cloud
         self.defaults = defaults
-        self.makeCloud = makeCloud
+        self.makeAccount = makeAccount
         self.makeBluetooth = makeBluetooth
+        charger.account = { [weak self] in self?.account.user }
     }
 
     /// Takes the way the user chose last.
     convenience init() {
-        let cloud = UserDefaults.standard.bool(forKey: Self.key) ? Self.makeCloud() : nil
+        let cloud = UserDefaults.standard.bool(forKey: Self.key)
+            ? CloudRadio(account: Self.makeAccount(), wire: NetworkWire()) : nil
         self.init(charger: Charger(radio: cloud ?? BluetoothRadio()), cloud: cloud)
     }
 
     func change() {
-        cloud = cloud == nil ? makeCloud() : nil
+        cancelSignIn()
+        cloud = cloud == nil ? CloudRadio(account: account, wire: NetworkWire()) : nil
         defaults.set(cloud != nil, forKey: Self.key)
         charger.use(cloud ?? makeBluetooth())
     }
 
-    private static func makeCloud() -> CloudRadio {
-        CloudRadio(api: CloudAPI(), wire: NetworkWire(), vault: KeychainVault())
+    /// Returns early once the login is cancelled.
+    func signIn(email: String, password: String, country: String) async throws {
+        login?.cancel()
+        let login = Task {
+            try await account.signIn(email: email, password: password, country: country)
+            isSigningIn = false
+            // Bluetooth starts by itself once it is on.
+            if case .off(let problem) = charger.state, problem != .signedOut { return }
+            charger.start()
+        }
+        self.login = login
+        do {
+            try await login.value
+        } catch where login.isCancelled {}
+    }
+
+    func cancelSignIn() {
+        login?.cancel()
+        isSigningIn = false
+    }
+
+    func signOut() {
+        if let cloud { cloud.signOut() } else { account.signOut() }
+    }
+
+    private static func makeAccount() -> CloudAccount {
+        CloudAccount(api: CloudAPI(), vault: KeychainVault())
     }
 }
 
-/// Only there while the cloud is in use.
-struct SignOutButton: View {
+/// Only there for a charger that may want to know its owner.
+struct SignInButton: View {
     @Environment(Charger.self) private var charger
     @Environment(Route.self) private var route
 
     var body: some View {
-        if charger.isCloud {
-            Button("Sign Out of Anker") { route.cloud?.signOut() }
+        if charger.model.knowsAccounts {
+            Button("Sign In to Anker\u{2026}") { route.isSigningIn = true }
+        }
+    }
+}
+
+/// Only there while an account is of use.
+struct AccountButton: View {
+    @Environment(Charger.self) private var charger
+    @Environment(Route.self) private var route
+
+    var body: some View {
+        if charger.isCloud || charger.model.knowsAccounts && route.account.user != nil {
+            Button("Sign Out of Anker") { route.signOut() }
+        } else {
+            SignInButton()
         }
     }
 }

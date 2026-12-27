@@ -45,8 +45,8 @@ struct HistoryView: View {
     var body: some View {
         // Readings come every second, which is too often to draw all of it again.
         TimelineView(.periodic(from: .now, by: 10)) { context in
-            HistoryContent(period: $period, log: history.log, now: context.date,
-                           canSave: history.canSave)
+            HistoryContent(period: $period, log: history.log, ports: history.ports,
+                           now: context.date, canSave: history.canSave)
         }
     }
 }
@@ -56,6 +56,7 @@ struct HistoryContent: View {
     /// Where the bar under the pointer starts.
     @State private var pointer: Date?
     let log: PowerLog
+    let ports: [PortGroup]
     let now: Date
     let canSave: Bool
 
@@ -104,7 +105,6 @@ struct HistoryContent: View {
         let dates = PowerLog.dates(of: period, until: now)
         let length = dates.upperBound.timeIntervalSince(dates.lowerBound)
         let lastLabel = dates.upperBound - 0.1 * length
-        let ports = PortGroup.allCases
         return Chart(spans, id: \.dates.lowerBound) { span in
             let values = period.values(of: span.amount)
             ForEach(ports.filter { values[$0] != nil }, id: \.self) { port in
@@ -148,7 +148,7 @@ struct HistoryContent: View {
             Text(values.values.reduce(0, +), format: .amount(of: unit)).monospacedDigit()
         }
         .font(.headline)
-        ForEach(PortGroup.allCases, id: \.self) { port in
+        ForEach(ports, id: \.self) { port in
             LabeledContent {
                 Text(values[port] ?? 0, format: .amount(of: unit)).monospacedDigit()
             } label: {

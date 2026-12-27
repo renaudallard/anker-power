@@ -45,9 +45,11 @@ struct ClockReading: Equatable, Sendable {
 enum SessionError: Error, Equatable {
     /// The charger answered a request with something other than success.
     case refused(message: UInt16, status: UInt8)
+    /// The charger does not want this client.
+    case notAccepted
     /// An answer lacks a value or cannot be read.
     case badAnswer(message: UInt16)
-    /// The charger offers no key exchange known here.
+    /// The charger offers no key exchange known here, or lacks a feature.
     case unsupported
     case notReady
 }
@@ -89,6 +91,7 @@ struct Session {
     private static let nearby: UInt8 = 0x21
     private static let overCloud: UInt8 = 0x22
 
+    private let model: ChargerModel
     private let token: [UInt8]
     private let privateKey: P256.KeyAgreement.PrivateKey
     private let clock: @Sendable () -> ClockReading
@@ -105,13 +108,14 @@ struct Session {
 
     /// The charger remembers the token once accepted, so it should stay the
     /// same between connections.
-    init(token: String, clock: @escaping @Sendable () -> ClockReading) {
-        self.init(token: token, privateKey: .init(), clock: clock)
+    init(model: ChargerModel, token: String, clock: @escaping @Sendable () -> ClockReading) {
+        self.init(model: model, token: token, privateKey: .init(), clock: clock)
     }
 
-    init(token: String, privateKey: P256.KeyAgreement.PrivateKey,
+    init(model: ChargerModel, token: String, privateKey: P256.KeyAgreement.PrivateKey,
          clock: @escaping @Sendable () -> ClockReading) {
-        self.token = Array(token.utf8)
+        self.model = model
+        self.token = Array(token.utf8.prefix(Int(UInt8.max)))
         self.privateKey = privateKey
         self.clock = clock
         isCloud = false
@@ -119,6 +123,7 @@ struct Session {
 
     /// For the cloud, which has dealt with keys and tokens already.
     init(cloudClock: @escaping @Sendable () -> ClockReading) {
+        model = .a2345
         token = []
         privateKey = .init()
         clock = cloudClock
@@ -136,11 +141,10 @@ struct Session {
     /// The packet for a command, which only works once the session is ready.
     func packet(for command: Command) throws -> [UInt8] {
         guard isReady else { throw SessionError.notReady }
+        guard model.supports(command) else { throw SessionError.unsupported }
         var writer = FieldWriter()
         writer.raw(0xa1, [isCloud ? Self.overCloud : Self.nearby])
-        for (tag, value) in command.fields {
-            writer.typed(tag, value)
-        }
+        command.write(to: &writer, for: model)
         writer.typed(0xfe, clock().time.littleEndianBytes)
         return try packet(Frame.session, command.message, writer)
     }
@@ -151,10 +155,20 @@ struct Session {
         if frame.channel == Frame.negotiation {
             return try negotiate(frame)
         }
-        guard isReady, frame.channel == Frame.session, let fields = decode(frame) else {
+        guard isReady, Frame.answers.contains(frame.channel), let fields = decode(frame) else {
             return Output()
         }
         return Output(event: .message(frame.message, fields))
+    }
+
+    /// Goes on without the answer that is due. Returns nil if it is needed.
+    mutating func skip() throws -> Output? {
+        guard model.leavesOutAnswers else { return nil }
+        return switch expected {
+        case Request.clock: try authenticate()
+        case Request.authenticate: becomeReady()
+        default: nil
+        }
     }
 
     private mutating func negotiate(_ frame: Frame) throws -> Output {
@@ -163,10 +177,16 @@ struct Session {
             throw SessionError.badAnswer(message: expected)
         }
         if expected == Request.authenticate, status == Status.confirmationNeeded {
-            let window = fields.raw(0xa1).map { Int(UInt16(littleEndian: $0)) }
-            return Output(event: .confirmationNeeded(seconds: window ?? 0))
+            let window = fields.raw(0xa1).map { Int(UInt16(littleEndian: $0)) } ?? 0
+            // Without any time the 160 W charger just does not want this client.
+            guard window > 0 || !model.knowsAccounts else { throw SessionError.notAccepted }
+            return Output(event: .confirmationNeeded(seconds: window))
         }
-        guard status == Status.success else {
+        guard expected != Request.authenticate || status == Status.success else {
+            throw SessionError.notAccepted
+        }
+        guard status == Status.success
+                || expected == Request.clock && model.leavesOutAnswers else {
             throw SessionError.refused(message: expected, status: status)
         }
         return try advance(from: expected, fields)
@@ -212,12 +232,20 @@ struct Session {
             }
 
         case Request.clock:
-            return try next(Request.authenticate) { [token] in $0.raw(0xa2, token) }
+            return try authenticate()
 
         default:
-            expected = nil
-            return Output(event: .ready)
+            return becomeReady()
         }
+    }
+
+    private mutating func authenticate() throws -> Output {
+        try next(Request.authenticate) { [token] in $0.raw(0xa2, token) }
+    }
+
+    private mutating func becomeReady() -> Output {
+        expected = nil
+        return Output(event: .ready)
     }
 
     private func exchangeKeys(_ fields: Fields) throws -> SessionCipher {

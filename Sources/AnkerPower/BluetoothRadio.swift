@@ -32,9 +32,7 @@ import CoreBluetooth
     private static let service = CBUUID(string: "8C850001-0302-41C5-B46E-CF057C562025")
     private static let input = CBUUID(string: "8C850002-0302-41C5-B46E-CF057C562025")
     private static let output = CBUUID(string: "8C850003-0302-41C5-B46E-CF057C562025")
-    /// Other chargers of the brand advertise the same service.
-    private static let namePrefix = "A2345"
-    /// Anybody can advertise that name.
+    /// Anybody can advertise a charger.
     private static let maximumSeen = 20
 
     var listener: ((RadioEvent) -> Void)?
@@ -127,12 +125,13 @@ extension BluetoothRadio: @MainActor CBCentralManagerDelegate {
     func centralManager(_ central: CBCentralManager, didDiscover found: CBPeripheral,
                         advertisementData: [String: Any], rssi: NSNumber) {
         let advertisedName = advertisementData[CBAdvertisementDataLocalNameKey] as? String
-        guard let name = advertisedName ?? found.name, name.hasPrefix(Self.namePrefix) else {
-            return
-        }
+        let data = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data
+        guard let name = advertisedName ?? found.name,
+              let model = ChargerModel(name: name, manufacturerData: Array(data ?? Data()))
+        else { return }
         guard seen[found.identifier] != nil || seen.count < Self.maximumSeen else { return }
         seen[found.identifier] = found
-        listener?(.found(FoundCharger(id: found.identifier, name: name)))
+        listener?(.found(FoundCharger(id: found.identifier, name: name, model: model)))
     }
 
     func centralManager(_ central: CBCentralManager, didConnect connected: CBPeripheral) {

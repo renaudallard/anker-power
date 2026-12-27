@@ -73,6 +73,30 @@ extension ChargingMode {
     }
 }
 
+extension ChargerModel {
+    var name: String {
+        switch self {
+        case .a2345: "Anker Prime 250 W"
+        case .a2687: "Anker Prime 160 W"
+        }
+    }
+
+    var manual: URL {
+        let page = switch self {
+        case .a2345: "Anker-Prime-Charger-250W-6-Ports-GaNPrime-User-Guide-A2345"
+        case .a2687: "Anker-Prime-charger-160W-3-Ports-Smart-Display-User-Guide-A2687"
+        }
+        return URL(string: "https://service.anker.com/article-description/\(page)")!
+    }
+}
+
+extension FoundCharger {
+    /// The 160 W charger calls itself by a part of its serial number.
+    var title: String {
+        model == .a2687 ? "\(model.name) (\(name))" : name
+    }
+}
+
 extension ScreenTimeout {
     var name: String {
         switch self {
@@ -81,6 +105,7 @@ extension ScreenTimeout {
         case .oneMinute: "After 1 minute"
         case .fiveMinutes: "After 5 minutes"
         case .thirtyMinutes: "After 30 minutes"
+        case .twelveHours: "After 12 hours"
         }
     }
 }
@@ -211,6 +236,7 @@ extension ChargerStatus {
             + PortGroup.allCases.filter { faults.contains(.port($0)) }.map {
                 "The charger reports a fault on \($0.name)."
             }
+            + (errorCode == 0 ? [] : ["The charger reports error \(errorCode)."])
     }
 }
 

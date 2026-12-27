@@ -29,8 +29,8 @@ import Testing
 @Suite struct SessionTests {
     private static let token = "0d6f1c1e-3a52-4c5e-9d0f-6a7b8c9d0e1f"
 
-    private func session() -> Session {
-        Session(token: Self.token) {
+    private func session(_ model: ChargerModel = .a2345) -> Session {
+        Session(model: model, token: Self.token) {
             ClockReading(time: 0x6553_f100, secondsWest: -3600,
                          zone: "CET-1CEST,M3.5.0,M10.5.0/3")
         }
@@ -101,6 +101,85 @@ import Testing
 
         let answer = try #require(Fields(hex("00a10131")))
         #expect(try session.receive(reply).event == .message(0xa07, answer))
+    }
+
+    /// The 160 W charger may answer in the open before it knows the client.
+    @Test(arguments: [0x0f, 0x11] as [UInt8]) func readsOtherChannel(channel: UInt8) throws {
+        var session = session(.a2687)
+        var charger = FakeCharger(model: .a2687, acceptedTokens: [Self.token])
+        _ = try talk(&session, &charger)
+        let fields = try #require(Fields(hex("00a10131")))
+        let sealed = try charger.seal(channel, 0xa00, hex("00a10131"))
+        #expect(try session.receive(sealed).event == .message(0xa00, fields))
+        let open = Frame(channel: channel, message: 0xa00, encrypted: false,
+                         payload: hex("00a10131")).bytes
+        #expect(try session.receive(open).event == .message(0xa00, fields))
+        let other = try charger.seal(0x12, 0xa00, hex("00a10131"))
+        #expect(try session.receive(other).event == nil)
+    }
+
+    @Test func sendsOnlyWhatIsKnown() throws {
+        var session = session(.a2687)
+        var charger = FakeCharger(model: .a2687, acceptedTokens: [Self.token])
+        _ = try talk(&session, &charger)
+        #expect(throws: SessionError.unsupported) { try session.packet(for: .readClock) }
+        _ = try charger.answer(try session.packet(for: .setTimer(.c1, on: true, seconds: 300)))
+        #expect(charger.requests.last?.fields
+            == Fields(hex("a10121a2020100a305042c010000fe050300f15365")))
+    }
+
+    /// Only the last two answers may be left out, and only by this charger.
+    @Test(arguments: ChargerModel.allCases)
+    func goesOnWithoutAnswers(model: ChargerModel) throws {
+        var session = session(model)
+        var charger = FakeCharger(model: model, acceptedTokens: [Self.token])
+        var next = try session.opening()
+        while try #require(Frame(next)).message != 0x022 {
+            #expect(try session.skip() == nil)
+            let reply = try #require(try charger.answer(next))
+            next = try #require(try session.receive(reply).send)
+        }
+        guard model == .a2687 else {
+            #expect(try session.skip() == nil)
+            return
+        }
+        let late = try #require(try charger.answer(next))
+        next = try #require(try session.skip()?.send)
+        #expect(try session.receive(late) == Session.Output())
+        _ = try charger.answer(next)
+        #expect(charger.requests.last?.message == 0x027)
+        #expect(charger.requests.last?.fields.raw(0xa2) == Array(Self.token.utf8))
+        #expect(try session.skip() == Session.Output(event: .ready))
+        #expect(session.isReady)
+        #expect(try session.skip() == nil)
+    }
+
+    @Test func shortensToken() throws {
+        var session = Session(model: .a2687, token: String(repeating: "x", count: 300)) {
+            ClockReading(time: 0, secondsWest: 0, zone: "")
+        }
+        var charger = FakeCharger(model: .a2687)
+        var next = try session.opening()
+        while try #require(Frame(next)).message != 0x027 {
+            let reply = try #require(try charger.answer(next))
+            next = try #require(try session.receive(reply).send)
+        }
+        _ = try charger.answer(next)
+        #expect(charger.requests.last?.fields.raw(0xa2)?.count == 255)
+    }
+
+    @Test(arguments: ["01", "0a", "09", "09a1020000"]) func tellsRefusal(answer: String) throws {
+        var session = session(.a2687)
+        var charger = FakeCharger(model: .a2687, acceptedTokens: [Self.token])
+        var next = try session.opening()
+        while try #require(Frame(next)).message != 0x027 {
+            let reply = try #require(try charger.answer(next))
+            next = try #require(try session.receive(reply).send)
+        }
+        _ = try charger.answer(next)
+        let refusal = try charger.seal(Frame.negotiation, 0x827, hex(answer))
+        #expect(throws: SessionError.notAccepted) { try session.receive(refusal) }
+        #expect(!session.isReady)
     }
 
     @Test func readsPush() throws {

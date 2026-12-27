@@ -7,7 +7,7 @@
 </h1>
 
 <p align="center">
-  <b>Native macOS app for the Anker Prime 250 W charger</b>
+  <b>Native macOS app for the Anker Prime 250 W and 160 W chargers</b>
   <br>
   <sub>Shows what every port delivers and changes the settings of the charger, directly over Bluetooth or through the Anker cloud.</sub>
 </p>
@@ -23,8 +23,22 @@
 
 This is an unofficial project. It is not made, endorsed or supported by Anker.
 
-It only works with the **Anker Prime Charger, 250 W, 6 ports, GaN** (model A2345),
-in the version sold outside mainland China.
+## Supported chargers
+
+| | Anker Prime 250 W, 6 ports (A2345) | Anker Prime 160 W, 3 ports (A2687) |
+|---|:---:|:---:|
+| **Connection** | Bluetooth or Anker cloud | Bluetooth |
+| **Readings, device makers, power history** | yes | yes |
+| **Port switches, timers, CPU temperature** | yes | yes |
+| **Brightness and screen timeout** | yes | yes |
+| **Schedules, charging modes, your own limits** | yes | no |
+| **Clock, dial, compatibility, device models** | yes | no |
+| **Tried on a real charger** | yes, see [Status](#status) | **not yet** |
+
+The support for the 160 W charger was written from what other projects recorded on theirs. If you
+have one, please [tell how it works](https://github.com/renaudallard/anker-power/issues).
+
+Both have to be the version sold outside mainland China. Other chargers do not work.
 
 ## Features
 
@@ -48,11 +62,14 @@ in the version sold outside mainland China.
   the holidays
 - **Names** - call the charger and its ports what you like, only on your Mac
 - **Updates** - tells you when there is a new version of this app
-- **No account needed** - talks to the charger over Bluetooth, without cloud or Wi-Fi
-- **Anker cloud** - if you prefer, talks to it over Wi-Fi and your Anker account instead
+- **No account needed** - talks to the charger over Bluetooth, without cloud or Wi-Fi. Only the
+  160 W charger may want to know its owner
+- **Anker cloud** - if you prefer, talks to the 250 W charger over Wi-Fi and your Anker account
+  instead
 
 Firmware updates, setting up Wi-Fi and the clock pictures that Anker offers are left to the
-original app.
+original app. So are the charging modes, the limits, the pictures, the language and the direction
+of the screen of the 160 W charger.
 
 ## Install
 
@@ -67,8 +84,9 @@ The app is not notarized. macOS blocks it the first time you open it. Go to
 ## Usage
 
 1. Open the app and allow it to use Bluetooth.
-2. Choose your charger, which is listed as `A2345_` and four characters.
-3. Press the dial when the charger asks for it. It remembers your Mac afterwards.
+2. Choose your charger. The 250 W charger is listed as `A2345_` and four characters, the other one
+   as Anker Prime 160 W and a part of its serial number.
+3. Press the dial when the 250 W charger asks for it. It remembers your Mac afterwards.
 
 The app connects to the same charger by itself from then on. Its only icon is in the menu
 bar, not in the Dock. It stays there when you close the window, and its menu opens the window
@@ -78,7 +96,7 @@ Anker.
 If the charger does not show up, close the Anker app on your phone, as the charger
 may be busy with it.
 
-The charger also ends the Bluetooth connection, and does not show up any more, once it is
+The 250 W charger also ends the Bluetooth connection, and does not show up any more, once it is
 connected to the servers of Anker over Wi-Fi. Either use the Anker cloud, or block the internet
 access of the charger in your router, or at least port 8883, then unplug it for a moment. The
 Anker app cannot control it from afar then.
@@ -89,7 +107,17 @@ charger" until it does.
 All ports lose power for a few seconds when the charging mode or the limits change.
 The app asks before it does that.
 
+### Account of the 160 W charger
+
+With newer firmware this charger only works well for the Anker account it was added to. As long
+as you are not signed in, it may refuse your Mac, send no live readings or end the connection
+about once a minute. **Sign In to Anker** is on the page that waits for the charger, and in the
+menu at the top right of the window. Use the email and password of that account. What the next
+section says about signing in counts here too.
+
 ### Anker cloud
+
+This is only for the 250 W charger, as the other one has no Wi-Fi.
 
 The charger is either on Bluetooth or in the cloud, so you choose one of them: **Use the Anker
 Cloud** and **Use Bluetooth** are on the page that looks for the charger, and in the menu at the
@@ -111,7 +139,8 @@ the cloud each keep their own. Pictures of your own for the clock only work over
 
 ### Names
 
-The clock button of a port opens its timer and schedule, and a field for its name. Rename the
+The clock button of a port opens its timer, its schedule if the charger has them, and a field for
+its name. Rename the
 charger in the menu at the top right of the window. The charger does not know these names, so
 other apps do not show them.
 
@@ -164,12 +193,20 @@ made it for. The port stays as it is when you turn the rule off or quit the app.
 
 ## Status
 
-The code that talks to the charger was tested with firmware 2.1.1.6, from a Linux
+The code that talks to the 250 W charger was tested with firmware 2.1.1.6, from a Linux
 machine: connecting, the status and the live readings. The app was tried on a Mac with the
 same charger: it connects, shows the status and switches ports. The Anker cloud was tried with
 a real account and works. The power history, the clock and the other commands that change
 settings were not tried on a charger yet, and reading the CPU temperature was not tried on a
 real Mac.
+
+Nothing was tried on a 160 W charger yet. The tests use answers that other people recorded from
+theirs, with firmware 1.5.1.2 as the app shows it. The app only sends it commands that these
+projects use: the requests for the status and for live readings, brightness and screen timeout,
+which one of them tried on a real one, and port switches and timers, which another one lists as
+supported. Live readings may not start, as all of them also send the message that links the
+charger to an account, which this app never does. The readings then come with the status every
+eight seconds.
 
 ## Build from source
 
@@ -187,9 +224,9 @@ swift test                   # run the tests
 |---|---|
 | **Connection** | CoreBluetooth, one connection at a time. Reconnects when the charger comes back in reach, and waits longer after each failed attempt, up to about a minute. |
 | **Anker cloud** | HTTPS for the login, then MQTT over TLS with a certificate that Anker gives to the account. The messages are the same as over Bluetooth. |
-| **Encryption** | P-256 key exchange, then AES-128-GCM, with CryptoKit. The charger asks for a press on the dial before it accepts a new client. |
-| **Readings** | The charger sends live values about once a second for ten seconds, so the app asks again every eight. In the cloud it asks every fifteen, with a pause between. |
-| **Settings** | Stored on the charger. The app reads them as often as the readings and after every change, also when it was made on the charger or the phone. |
+| **Encryption** | P-256 key exchange, then AES-128-GCM, with CryptoKit. The 250 W charger asks for a press on the dial before it accepts a new client. The 160 W charger gets the number of your Anker account if you signed in, or else a made up one. |
+| **Readings** | The 250 W charger sends live values about once a second for ten seconds, so the app asks again every eight. In the cloud it asks every fifteen, with a pause between. The 160 W charger may only send them to its owner. |
+| **Settings** | Stored on the charger. The app reads them as often as the readings and after every change, also when it was made on the charger or the phone. The 160 W charger goes on telling the ones it had when the connection began, so a change made on its screen only shows up after the next connection. |
 | **Power history** | Kept on the Mac only, in `~/Library/Application Support/com.renaudallard.anker-power/history.json`. Saved every five minutes while the charger is connected, and when you quit. A file it cannot read is kept under another name. Daily totals stay until you quit the app and delete the file. |
 | **Clock picture** | A JPEG of 480 x 200 pixels and at most 96 KB. Kept on the Mac beside the power history, in `clock.jpg`. |
 | **CPU temperature** | Read every five seconds from the sensors of the processor, while a rule is on or the tab is open. The average of six readings counts, and a port switches at most once a minute. macOS has no public interface for these sensors, so a new Mac may not work. |
@@ -205,6 +242,7 @@ Sources/ChargerKit/
     SessionCipher.swift  Encryption of messages
     Session.swift        Handshake and messages of one connection
     Clock.swift          Time and time zone for the charger
+    ChargerModel.swift   What differs between the chargers
     Command.swift        What the app can ask of the charger
     ClockDisplay.swift   The clock on the display of the charger
     ClockPicture.swift   A picture for the clock and its way to the charger
@@ -214,6 +252,7 @@ Sources/ChargerKit/
     Status.swift         Ports and settings of the charger
     Radio.swift          What is needed from Bluetooth or the cloud
     CloudRadio.swift     The way to the charger through the cloud
+    CloudAccount.swift   The login of the user
     CloudAPI.swift       Login, chargers and certificate of the account
     CloudAccess.swift    What the cloud gives the app
     CloudEnvelope.swift  How messages travel in the cloud
@@ -264,7 +303,10 @@ charger. These projects helped a lot:
 
 - [didim99/anker-prime-driver](https://github.com/didim99/anker-prime-driver)
 - [Max-src/ha-anker-prime-charger](https://github.com/Max-src/ha-anker-prime-charger)
-- [flip-dots/SolixBLE](https://github.com/flip-dots/SolixBLE)
+- [flip-dots/SolixBLE](https://github.com/flip-dots/SolixBLE), also for the recorded answers of a
+  160 W charger
+- [qzz0518/Charker](https://github.com/qzz0518/Charker)
+- [LYJW131/anker-prime-desktop](https://github.com/LYJW131/anker-prime-desktop)
 
 Which sensors belong to the processor comes from
 [vladkens/macmon](https://github.com/vladkens/macmon) and

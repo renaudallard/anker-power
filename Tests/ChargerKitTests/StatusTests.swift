@@ -48,7 +48,7 @@ import Testing
 
     private func status(_ answer: [UInt8] = Self.answer) throws -> ChargerStatus {
         let fields = try #require(Fields(answer))
-        return try #require(ChargerStatus(fields))
+        return try #require(ChargerStatus(fields, from: .a2345))
     }
 
     /// Each feature hangs on its own bit.
@@ -115,7 +115,8 @@ import Testing
     }
 
     @Test func readsSchedulesTimerAndPriority() throws {
-        let control = try #require(PortControl(hex("0101071e1f00163b7f01100e0000 2c010000 02")))
+        let control = try #require(PortControl(
+            hex("0101071e1f00163b7f01100e0000 2c010000 02"), from: .a2345))
         #expect(control.turnOn == Schedule(isOn: true, hour: 7, minute: 30, days: 0x1f))
         #expect(control.turnOff == Schedule(isOn: false, hour: 22, minute: 59, days: 0x7f))
         #expect(control.timerIsOn)
@@ -211,7 +212,7 @@ import Testing
                     + Self.answer[(index + 2)..<(index + 2 + kept)]
                     + Self.answer[(index + 2 + length)...]
                 let fields = try #require(Fields(Array(cut)))
-                _ = ChargerStatus(fields)
+                _ = ChargerStatus(fields, from: .a2345)
                 var status = try status()
                 status.update(live: fields)
             }
@@ -256,11 +257,9 @@ import Testing
 }
 
 @Suite struct CommandTests {
-    private func payload(_ command: Command) -> [UInt8] {
+    private func payload(_ command: Command, for model: ChargerModel = .a2345) -> [UInt8] {
         var writer = FieldWriter()
-        for (tag, value) in command.fields {
-            writer.typed(tag, value)
-        }
+        command.write(to: &writer, for: model)
         return writer.bytes
     }
 

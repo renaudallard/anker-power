@@ -65,7 +65,7 @@ import Testing
             writer.typed(tag, value)
         }
         let fields = try #require(Fields([0] + writer.bytes))
-        var status = try #require(ChargerStatus(fields))
+        var status = try #require(ChargerStatus(fields, from: .a2345))
         status.apply(.setMode(mode))
         return status
     }
@@ -75,19 +75,24 @@ import Testing
 
     private func draw(_ name: String, height: CGFloat = 620, thermostat: Thermostat? = nil,
                       updates: Updates? = nil, portNames: [PortGroup: String] = [:],
-                      isCloud: Bool = false, _ view: some View) async throws {
+                      isCloud: Bool = false, model: ChargerModel = .a2345,
+                      _ view: some View) async throws {
         let suite = "ScreenTests-\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         defaults.set(UUID().uuidString, forKey: "charger")
+        defaults.set(model.rawValue, forKey: "model")
         let charger = Charger(radio: NoRadio(isCloud: isCloud), defaults: defaults,
                               timing: Charger.Timing())
         let names = Names(charger: charger, defaults: defaults)
         for (group, name) in portNames { names[group] = name }
         charger.picture = ClockPicture(imageAt: Self.icon)
+        let vault = NoVault()
         let host = NSHostingView(rootView: view
             .environment(charger)
-            .environment(Route(charger: charger))
+            .environment(Route(charger: charger, defaults: defaults, makeAccount: {
+                CloudAccount(api: CloudAPI(), vault: vault)
+            }))
             .environment(updates ?? Updates(current: "1"))
             .environment(names)
             .environment(thermostat ?? Thermostat(charger: charger) { NoThermometer() }))
@@ -105,10 +110,20 @@ import Testing
         let picture = try #require(frame.bitmapImageRepForCachingDisplay(in: frame.bounds))
         frame.cacheDisplay(in: frame.bounds, to: picture)
         window.close()
+        // macOS may ask the user about the keychain.
+        if !isCloud, !model.knowsAccounts { #expect(vault.reads == 0) }
         let png = try #require(picture.representation(using: .png, properties: [:]))
         if let folder = ProcessInfo.processInfo.environment["SCREENS"] {
             try png.write(to: URL(filePath: folder).appending(path: "\(name).png"))
         }
+    }
+
+    /// As large as the smallest window.
+    private func drawConnection(_ name: String, _ state: Charger.State, isCloud: Bool = false,
+                                isUnstable: Bool = false, _ charger: FoundCharger) async throws {
+        try await draw(name, height: 480, isCloud: isCloud, model: charger.model, ConnectionView(
+            state: state, found: [charger], isUnstable: isUnstable)
+            .frame(minWidth: AnkerPowerApp.windowWidth, minHeight: 480))
     }
 
     @Test func drawsWindow() async throws {
@@ -127,7 +142,7 @@ import Testing
 
     @Test func drawsTimes() async throws {
         let control = try #require(try status().controls[.c2])
-        try await draw("times", TimesView(group: .c2, control: control))
+        try await draw("times", TimesView(group: .c2, control: control, hasSchedules: true))
     }
 
     @Test(arguments: ChargingMode.allCases)
@@ -260,10 +275,12 @@ import Testing
         let log = log(until: now)
         for period in HistoryPeriod.allCases {
             try await draw("history-\(period)", HistoryContent(
-                period: .constant(period), log: log, now: now, canSave: true))
+                period: .constant(period), log: log, ports: PortGroup.allCases, now: now,
+                canSave: true))
         }
         try await draw("history-empty", HistoryContent(
-            period: .constant(.day), log: PowerLog(), now: now, canSave: false))
+            period: .constant(.day), log: PowerLog(), ports: ChargerModel.a2687.groups, now: now,
+            canSave: false))
         let file = FileManager.default.temporaryDirectory.appending(path: "none-\(UUID())")
         try await draw("history", HistoryView(
             history: History(charger: Charger(radio: NoRadio()), file: file)))
@@ -301,9 +318,8 @@ import Testing
         ("not-ready", .off(.notReady)),
     ])
     func drawsConnection(_ name: String, _ state: Charger.State) async throws {
-        try await draw("connection-\(name)", height: 480, ConnectionView(
-            state: state, found: [FoundCharger(id: UUID(), name: "A2345_TEST")],
-            isUnstable: false))
+        try await drawConnection("connection-\(name)", state,
+                                 FoundCharger(id: UUID(), name: "A2345_TEST"))
     }
 
     @Test(arguments: [
@@ -311,14 +327,54 @@ import Testing
         ("waiting", .waiting), ("reading", .ready),
     ])
     func drawsCloud(_ name: String, _ state: Charger.State) async throws {
-        try await draw("cloud-\(name)", height: 480, isCloud: true, ConnectionView(
-            state: state, found: [FoundCharger(id: UUID(), name: "My charger")],
-            isUnstable: false))
+        try await drawConnection("cloud-\(name)", state, isCloud: true,
+                                 FoundCharger(id: UUID(), name: "My charger"))
     }
 
-    @Test func drawsUnstableConnection() async throws {
-        try await draw("connection-unstable", height: 480,
-                 ConnectionView(state: .waiting, found: [], isUnstable: true))
+    @Test(arguments: ChargerModel.allCases)
+    func drawsUnstableConnection(model: ChargerModel) async throws {
+        try await drawConnection("connection-unstable-\(model)", .waiting, isUnstable: true,
+                                 FoundCharger(id: UUID(), name: "TEST", model: model))
+    }
+
+    private func smallStatus() throws -> ChargerStatus {
+        var writer = FieldWriter()
+        for (tag, value) in [
+            (0xa2, [0x46, 0x06]), (0xa4, [7]),
+            (0xa5, [1, 0xe0, 0x2e, 0x98, 0x08, 0x67, 0x0a]),
+            (0xa6, [1, 0x30, 0x11, 0x08, 0x07, 0x20, 0x03]), (0xa7, [0, 0, 0, 0, 0, 0, 0]),
+            (0xa8, [4]), (0xa9, [80]),
+            (0xac, [1, 0, 0x2c, 1, 0, 0, 0x2c, 1, 0, 0, 3, 0]),
+            (0xad, [1, 1, 0x10, 0x0e, 0, 0, 0x20, 0x03, 0, 0, 3, 0]),
+            (0xae, [0, 0, 0x2c, 1, 0, 0, 0x2c, 1, 0, 0, 3, 0]),
+            (0xb4, [0xac, 0x05, 0, 0, 0xe8, 0x04, 0, 0, 0xfa, 0xff, 0xfb, 0xff]),
+        ] as [(UInt8, [UInt8])] {
+            writer.typed(tag, value)
+        }
+        let fields = try #require(Fields([0] + writer.bytes))
+        return try #require(ChargerStatus(fields, from: .a2687))
+    }
+
+    @Test func drawsSmallCharger() async throws {
+        let model = ChargerModel.a2687
+        let status = try smallStatus()
+        let control = try #require(status.controls[.c2])
+        #expect(status.problems == ["The charger reports error 7."])
+        try await draw("small-window", model: model, StatusView(status: status))
+        try await draw("small-display", model: model, DisplayView(status: status))
+        try await draw("small-temperature", model: model, TemperatureView())
+        try await draw("small-times", model: model,
+                       TimesView(group: .c2, control: control, hasSchedules: false))
+        try await draw("small-sign-in", height: 420, model: model, SignInView())
+    }
+
+    @Test(arguments: [
+        ("choosing", Charger.State.choosing), ("confirming", .confirming(until: .now + 30)),
+        ("not-confirmed", .failed(.notConfirmed)), ("not-understood", .failed(.notUnderstood)),
+    ])
+    func drawsConnectionOfSmallCharger(_ name: String, _ state: Charger.State) async throws {
+        try await drawConnection("small-\(name)", state,
+                                 FoundCharger(id: UUID(), name: "ASTEST", model: .a2687))
     }
 }
 

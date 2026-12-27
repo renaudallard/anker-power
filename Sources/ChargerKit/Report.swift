@@ -45,13 +45,13 @@ enum Report: Equatable {
     case changed
 
     /// Returns nil for answers that say nothing new.
-    init?(_ message: UInt16, _ fields: Fields) {
+    init?(_ message: UInt16, _ fields: Fields, from model: ChargerModel) {
         let isAnswer = message & Frame.response != 0
         let isAccepted = fields.status == 0
         switch message & ~Frame.response {
         case Command.readStatus.message where isAnswer:
             guard isAccepted else { return nil }
-            self = ChargerStatus(fields).map(Report.status) ?? .badStatus
+            self = ChargerStatus(fields, from: model).map(Report.status) ?? .badStatus
         case Command.readLive.message where isAnswer:
             return nil
         case Command.readClock.message where isAnswer:
@@ -64,9 +64,9 @@ enum Report: Equatable {
             self = .wantsParts(from: Int(index))
         case _ where isAnswer:
             self = isAccepted ? .accepted : .refused
-        case 0x303:
+        case model.layout.live:
             self = .live(fields)
-        case 0x311:
+        case 0x311 where model.supports(.readClock):
             let id = fields.number(0xa2)
             switch fields.byte(0xa3) {
             case 0: self = .failedPicture(id: id)

@@ -262,7 +262,7 @@ private actor FakeThermometer: Thermometer {
         try await settle()
         #expect(radio.charger.requests.isEmpty)
         let fields = try #require(Fields(StatusTests.answer))
-        let status = try #require(ChargerStatus(fields))
+        let status = try #require(ChargerStatus(fields, from: .a2345))
         let isOn = status.controls.values.count(where: \.isOn)
         try #require(isOn > 0)
         radio.failures = 0

@@ -99,7 +99,7 @@ import Testing
         let vault = KeychainVault(service: suite)
         let route = Route(
             charger: charger, defaults: defaults,
-            makeCloud: { CloudRadio(api: api, wire: NetworkWire(), vault: vault) },
+            makeAccount: { CloudAccount(api: api, vault: vault) },
             makeBluetooth: { NoRadio() })
         for usesCloud in [true, false, true] {
             route.change()

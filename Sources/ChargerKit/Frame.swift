@@ -32,6 +32,8 @@
 struct Frame: Equatable, Sendable {
     static let negotiation: UInt8 = 0x01
     static let session: UInt8 = 0x0f
+    /// Some chargers answer on the channel they are asked on, others on their own.
+    static let answers: Set<UInt8> = [session, 0x11]
 
     /// Set in the message number of every answer.
     static let response: UInt16 = 0x0800

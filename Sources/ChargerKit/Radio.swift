@@ -28,10 +28,12 @@ import Foundation
 package struct FoundCharger: Equatable, Identifiable, Sendable {
     package let id: UUID
     package let name: String
+    package let model: ChargerModel
 
-    package init(id: UUID, name: String) {
+    package init(id: UUID, name: String, model: ChargerModel = .a2345) {
         self.id = id
         self.name = name
+        self.model = model
     }
 }
 

@@ -27,6 +27,7 @@ import ChargerKit
 import SwiftUI
 
 struct TemperatureView: View {
+    @Environment(Charger.self) private var charger
     @Environment(Thermostat.self) private var thermostat
 
     var body: some View {
@@ -41,7 +42,7 @@ struct TemperatureView: View {
                     this app runs and is connected to the charger.
                     """)
             }
-            ForEach(PortGroup.allCases, id: \.self) { group in
+            ForEach(charger.model.groups, id: \.self) { group in
                 Section {
                     RuleRows(group: group, rule: thermostat.rule(for: group))
                 }

@@ -140,6 +140,11 @@ final class FakeWeb: @unchecked Sendable {
 
 @MainActor final class FakeVault: Vault {
     var secret: Data?
+
     func read() -> Data? { secret }
-    func write(_ secret: Data?) { self.secret = secret }
+    private(set) var writes = 0
+    func write(_ secret: Data?) {
+        self.secret = secret
+        writes += 1
+    }
 }

@@ -30,8 +30,10 @@ struct ContentView: View {
     @Environment(Charger.self) private var charger
     @Environment(Updates.self) private var updates
     @Environment(Names.self) private var names
+    @Environment(Route.self) private var route
 
     var body: some View {
+        @Bindable var route = route
         VStack(spacing: 0) {
             if let version = updates.newer {
                 HStack(spacing: 12) {
@@ -56,6 +58,9 @@ struct ContentView: View {
                isPresented: isTelling(.lost)) {}
         .alert("The charger did not take the picture", isPresented: isTelling(.noPicture)) {}
         .onAppear { charger.trouble = nil }
+        .sheet(isPresented: $route.isSigningIn, onDismiss: route.cancelSignIn) {
+            SignInView().frame(width: 480, height: 420)
+        }
     }
 
     private func isTelling(_ trouble: Charger.Trouble) -> Binding<Bool> {
@@ -83,7 +88,9 @@ struct StatusView: View {
             }
             TabView {
                 Tab("Ports", systemImage: "powerplug") { PortsView(status: status) }
-                Tab("Charging", systemImage: "bolt") { ChargingView(status: status) }
+                if status.model.hasChargingModes {
+                    Tab("Charging", systemImage: "bolt") { ChargingView(status: status) }
+                }
                 Tab("Temperature", systemImage: "thermometer.medium") { TemperatureView() }
                 Tab("Display", systemImage: "display") { DisplayView(status: status) }
             }
@@ -101,7 +108,7 @@ struct StatusView: View {
                 AnotherChargerButton()
                 Divider()
                 RouteButton()
-                SignOutButton()
+                AccountButton()
             }
         }
         .alert("Name of the charger", isPresented: $isRenaming) {

@@ -53,15 +53,20 @@ struct SignInView: View {
                 Text("Sign in to your Anker account")
             } footer: {
                 Text("""
-                    The charger has to be in this account and on Wi-Fi, which the Anker app does. \
-                    Signing in here may sign you out there. The password only goes to Anker and \
-                    is not saved.
+                    The charger has to be in this account\(isSheet ? "" : " and on Wi-Fi"), which \
+                    the Anker app does. Signing in here may sign you out there. The password only \
+                    goes to Anker and is not saved.
                     """)
                     .foregroundStyle(.secondary)
             }
             Section {
                 HStack {
-                    RouteButton()
+                    if isSheet {
+                        Button("Cancel", role: .cancel, action: route.cancelSignIn)
+                            .keyboardShortcut(.cancelAction)
+                    } else {
+                        RouteButton()
+                    }
                     Spacer()
                     if isBusy { ProgressView().controlSize(.small) }
                     Button("Sign In", action: signIn)
@@ -74,13 +79,15 @@ struct SignInView: View {
         .formStyle(.grouped)
     }
 
+    /// Over Bluetooth this covers the page that asked for it.
+    private var isSheet: Bool { route.cloud == nil }
+
     private func signIn() {
-        guard let cloud = route.cloud else { return }
         isBusy = true
         problem = nil
         Task {
             do {
-                try await cloud.signIn(
+                try await route.signIn(
                     email: email.trimmingCharacters(in: .whitespacesAndNewlines),
                     password: password, country: country)
                 password = ""

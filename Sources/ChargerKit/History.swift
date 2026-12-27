@@ -56,6 +56,9 @@ import Foundation
         return (saved[id] ?? PowerLog()) + (unsaved[id] ?? PowerLog())
     }
 
+    /// The ports of that charger.
+    package var ports: [PortGroup] { charger.model.groups }
+
     private func load() {
         do {
             saved = try JSONDecoder().decode([UUID: PowerLog].self, from: Data(contentsOf: file))
@@ -71,7 +74,7 @@ import Foundation
         guard let last, last.charger == id else { return }
         let seconds = date.timeIntervalSince(last.date)
         guard seconds > 0, seconds <= Self.maximumGap else { return }
-        let watts = Dictionary(uniqueKeysWithValues: PortGroup.allCases.map {
+        let watts = Dictionary(uniqueKeysWithValues: status.model.groups.map {
             ($0, status.watts(of: $0))
         })
         unsaved[id, default: PowerLog()].add(watts, for: seconds, at: date)

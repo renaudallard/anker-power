@@ -68,7 +68,7 @@ struct DisplayView: View {
             Picker(selection: Binding { timeout } set: {
                 charger.perform(.setScreenTimeout($0))
             }) {
-                ForEach(ScreenTimeout.allCases, id: \.self) { Text($0.name) }
+                ForEach(status.model.screenTimeouts, id: \.self) { Text($0.name) }
             } label: {
                 Text("Turn the display off")
                 if timeout == .never {
@@ -95,7 +95,8 @@ struct DisplayView: View {
     }
 
     private var range: ClosedRange<Double> {
-        Double(Command.brightnessRange.lowerBound)...Double(Command.brightnessRange.upperBound)
+        let range = status.model.brightnessRange
+        return Double(range.lowerBound)...Double(range.upperBound)
     }
 }
 

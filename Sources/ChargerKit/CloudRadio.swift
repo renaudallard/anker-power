@@ -42,12 +42,6 @@ package enum WireEvent: Equatable, Sendable {
     func close()
 }
 
-/// Keeps a secret between runs of the program.
-@MainActor package protocol Vault: AnyObject {
-    func read() -> Data?
-    func write(_ secret: Data?)
-}
-
 /// Reaches the charger through the cloud of Anker, for which the charger has to
 /// be on Wi-Fi and in the account of the user.
 @MainActor package final class CloudRadio: Radio {
@@ -69,16 +63,14 @@ package enum WireEvent: Equatable, Sendable {
     /// Only pictures get split, and they take another way in the cloud.
     package let maximumPacketLength = 0
 
-    private let api: CloudAPI
+    package let account: CloudAccount
     private let wire: any Wire
-    private let vault: any Vault
     private let timing: Timing
 
+    private var api: CloudAPI { account.api }
     private var access: CloudAccess? {
-        didSet {
-            guard access != oldValue else { return }
-            vault.write(access.flatMap { try? JSONEncoder().encode($0) })
-        }
+        get { account.access }
+        set { account.access = newValue }
     }
     /// The charger to connect to, or nil without a connection.
     private var charger: CloudCharger?
@@ -94,31 +86,20 @@ package enum WireEvent: Equatable, Sendable {
     /// Grows with every connection, as an answer may end the current one.
     private var connection = 0
 
-    package convenience init(api: CloudAPI, wire: any Wire, vault: any Vault) {
-        self.init(api: api, wire: wire, vault: vault, timing: Timing())
+    package convenience init(account: CloudAccount, wire: any Wire) {
+        self.init(account: account, wire: wire, timing: Timing())
     }
 
-    init(api: CloudAPI, wire: any Wire, vault: any Vault, timing: Timing) {
-        self.api = api
+    init(account: CloudAccount, wire: any Wire, timing: Timing) {
+        self.account = account
         self.wire = wire
-        self.vault = vault
         self.timing = timing
-        access = vault.read().flatMap { try? JSONDecoder().decode(CloudAccess.self, from: $0) }
         wire.listener = { [weak self] in self?.handle($0) }
-    }
-
-    package func signIn(email: String, password: String, country: String) async throws {
-        let token = try await api.signIn(email: email, password: password, country: country)
-        // The user may have gone back to Bluetooth meanwhile.
-        guard listener != nil else { return }
-        disconnect()
-        access = CloudAccess(token: token)
-        listener?(.on)
     }
 
     package func signOut() {
         disconnect()
-        access = nil
+        account.signOut()
         listener?(.off(.signedOut))
     }
 

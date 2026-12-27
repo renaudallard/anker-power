@@ -38,14 +38,16 @@ struct TimesView: View {
     @Environment(\.dismiss) private var dismiss
     private let group: PortGroup
     private let control: PortControl
+    private let hasSchedules: Bool
     @State private var turnOn: Schedule
     @State private var turnOff: Schedule
     /// What the user started from, as the charger may change it meanwhile.
     @State private var original: (turnOn: Schedule, turnOff: Schedule)
 
-    init(group: PortGroup, control: PortControl) {
+    init(group: PortGroup, control: PortControl, hasSchedules: Bool) {
         self.group = group
         self.control = control
+        self.hasSchedules = hasSchedules
         let turnOn = control.turnOn ?? .unset(hour: 7)
         let turnOff = control.turnOff ?? .unset(hour: 22)
         _turnOn = State(initialValue: turnOn)
@@ -78,23 +80,27 @@ struct TimesView: View {
                     .disabled(!control.isOn)
                 }
             }
-            ScheduleSection(title: "Turn on by itself", schedule: $turnOn)
-            ScheduleSection(title: "Turn off by itself", schedule: $turnOff)
-            Section {
-                HStack {
-                    Spacer()
-                    Button("Save Schedule", action: save)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(charger.state != .ready)
-                }
-            } footer: {
-                if turnOn.collides(with: turnOff) {
-                    Text("The port turns on and off at the same time.")
-                }
-            }
+            if hasSchedules { schedules }
         }
         .formStyle(.grouped)
         .frame(width: 420)
+    }
+
+    @ViewBuilder private var schedules: some View {
+        ScheduleSection(title: "Turn on by itself", schedule: $turnOn)
+        ScheduleSection(title: "Turn off by itself", schedule: $turnOff)
+        Section {
+            HStack {
+                Spacer()
+                Button("Save Schedule", action: save)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(charger.state != .ready)
+            }
+        } footer: {
+            if turnOn.collides(with: turnOff) {
+                Text("The port turns on and off at the same time.")
+            }
+        }
     }
 
     private func save() {
