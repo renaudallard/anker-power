@@ -87,6 +87,9 @@ a USB-C limit opens the fast charging protocols that port offers. Turning some o
 device that charges slowly. A low limit leaves fewer to choose from, and at most three of
 PD 12 V and the PPS ranges can be on.
 
+A port set to 0 W is off. With "Leave these limits when a port set to off is used", the charger
+returns to the mode it had before when you charge something on such a port.
+
 ### Ports and CPU temperature
 
 The Temperature tab has a switch for each port and two temperatures, one to turn the

@@ -127,6 +127,16 @@ import Testing
         }
     }
 
+    @Test func tellsWhetherItEndsByItself() throws {
+        for (bytes, isOn) in [("0300 46412d2d18", false), ("0301 46412d2d18", true)] {
+            var draft = LimitsDraft(try limits(bytes))
+            #expect(draft.endsByItself == isOn)
+            #expect(draft.limits.bytes == hex(bytes))
+            draft.endsByItself.toggle()
+            #expect(draft.limits.bytes == [3, isOn ? 0 : 1] + hex("46412d2d18"))
+        }
+    }
+
     @Test func startsWithWhatFits() {
         for watts in PortGroup.c1.allowedWatts {
             let standard = ChargingProtocols.standard(at: watts)

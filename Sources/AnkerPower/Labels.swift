@@ -115,6 +115,10 @@ extension CustomLimits {
                 Other fast charging protocols on \
                 \(ports.map(\.name).joined(separator: ", ")).
                 """])
+            + (endsByItself == old.endsByItself ? [] : [
+                endsByItself ? "The charger leaves them when a port set to off is used."
+                             : "The charger no longer leaves them by itself.",
+            ])
     }
 }
 

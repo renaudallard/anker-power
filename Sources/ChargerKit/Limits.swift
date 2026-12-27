@@ -70,8 +70,9 @@ package struct CustomLimits: Hashable, Sendable {
 
     /// Which of the profiles in the original app this is.
     let profile: UInt8
-    /// Whether the charger leaves the mode by itself.
-    let endsByItself: Bool
+    /// Whether the charger returns to the mode it had before when a port that
+    /// is set to zero is used.
+    package fileprivate(set) var endsByItself: Bool
     package fileprivate(set) var watts: [PortGroup: Int]
     /// Empty if the charger does not support choosing them.
     package fileprivate(set) var protocols: [PortGroup: ChargingProtocols] = [:]
@@ -128,6 +129,11 @@ package struct LimitsDraft: Equatable, Sendable {
         used = limits.protocols.reduce(into: [:]) {
             $0[$1.key] = [.available(at: limits.watts[$1.key] ?? 0): $1.value]
         }
+    }
+
+    package var endsByItself: Bool {
+        get { limits.endsByItself }
+        set { limits.endsByItself = newValue }
     }
 
     package subscript(watts group: PortGroup) -> Int {

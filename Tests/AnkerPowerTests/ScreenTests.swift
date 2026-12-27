@@ -137,6 +137,11 @@ import Testing
             "New limits: \(draft.limits.summary).",
             "Other fast charging protocols on USB-C 1, USB-C 4.",
         ])
+        draft = LimitsDraft(limits)
+        draft.endsByItself = true
+        #expect(draft.limits.changes(from: limits).count == 2)
+        #expect(limits.changes(from: draft.limits).count == 2)
+        #expect(limits.changes(from: draft.limits) != draft.limits.changes(from: limits))
     }
 
     @Test func drawsProtocols() async throws {

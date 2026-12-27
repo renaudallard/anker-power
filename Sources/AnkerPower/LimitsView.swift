@@ -53,6 +53,10 @@ struct LimitsSection: View {
                         shown.limits.total > CustomLimits.maximumTotal ? .red : .secondary)
                     .monospacedDigit()
             }
+            Toggle(isOn: editing.endsByItself) {
+                Text("Leave these limits when a port set to off is used")
+                Text("The charger then returns to the mode it had before.")
+            }
             HStack {
                 Spacer()
                 Button("Revert") { draft = nil }
