@@ -91,7 +91,7 @@ private struct PortRow: View {
                 .font(.title2)
                 .monospacedDigit()
                 .foregroundStyle(status.watts(of: group) > 0 ? .primary : .tertiary)
-            Button("Times", systemImage: "clock") { showsTimes = true }
+            Button("Times of \(group.name)", systemImage: "clock") { showsTimes = true }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
                 .help("Timer and schedule")
