@@ -16,6 +16,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The app compares its version with the tag to find updates.
+      - name: Check that the tag is the version of the app
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version=$(plutil -extract CFBundleShortVersionString raw Sources/AnkerPower/Info.plist)
+          test "$GITHUB_REF_NAME" = "v$version"
+
       - name: Run tests
         run: |
           mkdir -p .build/screens
