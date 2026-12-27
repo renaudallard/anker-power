@@ -64,6 +64,11 @@ struct Fields: Equatable, Sendable {
         return Array(value.dropFirst())
     }
 
+    /// The first byte of a value on the session channel.
+    func byte(_ tag: UInt8) -> UInt8? {
+        typed(tag)?.first
+    }
+
     /// A number of one to four bytes on the session channel.
     func number(_ tag: UInt8) -> UInt32? {
         guard let value = typed(tag), (1...4).contains(value.count) else { return nil }

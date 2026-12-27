@@ -184,6 +184,7 @@ package struct ChargerStatus: Equatable, Sendable {
         static let clock = Capabilities(rawValue: 1 << 1)
         static let protocols = Capabilities(rawValue: 1 << 4)
         static let maximumCompatibility = Capabilities(rawValue: 1 << 5)
+        static let pictures = Capabilities(rawValue: 1 << 7)
         static let identification = Capabilities(rawValue: 1 << 9)
     }
 
@@ -206,6 +207,8 @@ package struct ChargerStatus: Equatable, Sendable {
     /// Not part of the answer to a status request.
     package var clock: ClockDisplay?
     package private(set) var clockHours: ClockHours?
+    /// Whether the clock can show a picture of the user.
+    package private(set) var takesPictures: Bool
     package private(set) var maximumCompatibility: Bool?
     package private(set) var identifiesDevices: Bool?
 
@@ -237,6 +240,7 @@ package struct ChargerStatus: Equatable, Sendable {
         screenTimeout = fields.byte(0xb0).flatMap { ScreenTimeout(rawValue: $0 & 0x0f) }
         mode = fields.byte(0xb1).flatMap(ChargingMode.init)
         let capabilities = Capabilities(rawValue: fields.number(0xb7) ?? 0)
+        takesPictures = capabilities.contains(.pictures)
         if capabilities.contains(.customLimits) {
             limits = CustomLimits(
                 limits: fields.typed(0xb8),
@@ -272,7 +276,7 @@ package struct ChargerStatus: Equatable, Sendable {
     /// Assumes that the charger follows a command, until it tells.
     mutating func apply(_ command: Command) {
         switch command {
-        case .readStatus, .readLive, .readClock:
+        case .readStatus, .readLive, .readClock, .announcePicture, .sendPart:
             break
         case .switchPort(let group, let on):
             controls[group]?.isOn = on
@@ -308,6 +312,8 @@ package struct ChargerStatus: Equatable, Sendable {
             clockHours = hours
         case .setHolidayPictures(let on):
             clock?.showsHolidays = on
+        case .setTimeOnPicture(let on):
+            clock?.showsTime = on
         case .setMaximumCompatibility(let on):
             maximumCompatibility = on
         case .setIdentification(let on):
@@ -334,11 +340,5 @@ package struct ChargerStatus: Equatable, Sendable {
         return [ChargerPort.c1, .c2, .c3, .c4].enumerated().map { index, port in
             (port, bytes[(4 * index)..<(4 * index + 4)])
         }
-    }
-}
-
-extension Fields {
-    fileprivate func byte(_ tag: UInt8) -> UInt8? {
-        typed(tag)?.first
     }
 }

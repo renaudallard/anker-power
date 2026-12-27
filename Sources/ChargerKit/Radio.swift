@@ -65,6 +65,8 @@ package enum RadioEvent: Equatable, Sendable {
     /// Connects as soon as the charger is in reach, however long that takes.
     /// Returns false if the system does not know this charger.
     func connect(to id: UUID) -> Bool
+    /// The longest packet that needs no splitting.
+    var maximumPacketLength: Int { get }
     func send(_ packet: [UInt8])
     /// Stops everything. No events of the old connection follow.
     func disconnect()

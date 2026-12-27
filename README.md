@@ -43,12 +43,14 @@ in the version sold outside mainland China.
   your own limits
 - **Compatibility** - the "Maximum compatibility" and "Identify devices" switches
 - **Display** - brightness, screen timeout, clock format and direction of the dial
-- **Clock** - show a clock when the display turns off, in one of three styles, at the hours
-  and on the days you choose, and festive pictures during the holidays
+- **Clock** - show a clock when the display turns off, in one of three styles or on a
+  picture of your own, at the hours and on the days you choose, and festive pictures during
+  the holidays
 - **Updates** - tells you when there is a new version of this app
 - **No account** - talks to the charger over Bluetooth only, no cloud and no Wi-Fi needed
 
-Themes, pictures and firmware updates are left to the original app.
+Firmware updates are left to the original app. So is what needs an Anker account: setting
+up Wi-Fi, control from afar, and the clock pictures that Anker offers.
 
 ## Install
 
@@ -98,6 +100,16 @@ returns to the mode it had before when you charge something on such a port.
 Save As keeps the limits, with their protocols, under a name on your Mac. They then show up
 in the Charging tab, also in the other modes, where Use sends them to the charger.
 
+### Your own picture on the clock
+
+Turn on the clock in the Display tab and choose a picture. The app cuts it to the shape of
+the display, makes it a bit darker so that you can read the time on it, and sends it to the
+charger over Bluetooth. That takes a while, and choosing another style stops it.
+
+The app keeps the last picture, so you can switch between it and the other styles. A picture
+that you set with the original app stays until you choose something else, but only that app
+can bring it back.
+
 ### Ports and CPU temperature
 
 The Temperature tab has a switch for each port and two temperatures, one to turn the
@@ -136,6 +148,7 @@ swift test                   # run the tests
 | **Readings** | The charger sends live values about once a second for ten seconds, so the app asks again every eight. |
 | **Settings** | Stored on the charger. The app reads them every eight seconds and after every change, also when it was made on the charger or the phone. |
 | **Power history** | Kept on the Mac only, in `~/Library/Application Support/com.renaudallard.anker-power/history.json`. Saved every five minutes while the charger is connected, and when you quit. A file it cannot read is kept under another name. Daily totals stay until you quit the app and delete the file. |
+| **Clock picture** | A JPEG of 480 x 200 pixels and at most 96 KB. Kept on the Mac beside the power history, in `clock.jpg`. |
 | **CPU temperature** | Read every five seconds from the sensors of the processor, while a rule is on or the tab is open. The average of six readings counts, and a port switches at most once a minute. macOS has no public interface for these sensors, so a new Mac may not work. |
 | **Updates** | Asks GitHub for the latest release when it starts and every 12 hours. It waits up to an hour for the network, and tries again an hour after a failure. The app uses the internet for nothing else. It offers the download page and never installs anything by itself. |
 | **Ownership** | The app never sends the messages that link the charger to an Anker account or reset it. |
@@ -151,6 +164,7 @@ Sources/ChargerKit/
     Clock.swift          Time and time zone for the charger
     Command.swift        What the app can ask of the charger
     ClockDisplay.swift   The clock on the display of the charger
+    ClockPicture.swift   A picture for the clock and its way to the charger
     Limits.swift         Limits and protocols of the custom mode
     SavedLimits.swift    Limits with a name
     Report.swift         What messages from the charger mean
@@ -175,6 +189,7 @@ Sources/AnkerPower/
     TemperatureView.swift Ports that follow the CPU temperature
     CPUThermometer.swift The CPU temperature for the thermostat
     DisplayView.swift    Display, clock and dial
+    PictureFile.swift    Preparing and keeping the picture for the clock
     HistoryView.swift    Chart of the power and energy
     PortIcon.swift       Drawings of the USB-C and USB-A sockets
     Updates.swift        Looking for a newer version

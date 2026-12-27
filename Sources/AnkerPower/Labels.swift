@@ -91,7 +91,7 @@ extension ClockFace {
         case .style(0): "Flip clock"
         case .style(1): "Plain"
         case .style: "Blue ring"
-        case .ankers: "Picture from the original app"
+        case .other: "Current picture"
         case .picture: "Your picture"
         }
     }

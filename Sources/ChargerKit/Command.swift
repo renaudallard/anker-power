@@ -50,6 +50,9 @@ package enum Command: Equatable, Sendable {
     case setClock(isOn: Bool, ClockFace)
     case setClockHours(ClockHours)
     case setHolidayPictures(Bool)
+    case setTimeOnPicture(Bool)
+    case announcePicture(id: UInt32, length: Int, partLength: Int, count: Int)
+    case sendPart(index: Int, [UInt8])
     case setMaximumCompatibility(Bool)
     case setIdentification(Bool)
 
@@ -58,6 +61,8 @@ package enum Command: Equatable, Sendable {
     package static let maximumPriorityPorts = 2
     /// The color of the time on the clock.
     private static let white: [UInt8] = [0xff, 0xff, 0xff, 0xff]
+    /// Tells the charger that a picture is not one of the original app.
+    private static let userPicture: UInt8 = 2
 
     var message: UInt16 {
         switch self {
@@ -76,6 +81,9 @@ package enum Command: Equatable, Sendable {
         case .setClock: 0x205
         case .setClockHours: 0x213
         case .setHolidayPictures: 0x20f
+        case .setTimeOnPicture: 0x222
+        case .announcePicture: 0x220
+        case .sendPart: 0x221
         case .setMaximumCompatibility: 0x214
         case .setIdentification: 0x223
         }
@@ -109,8 +117,16 @@ package enum Command: Equatable, Sendable {
              (0xa4, face.checksum.littleEndianBytes), (0xa5, Self.white), (0xa6, face.address)]
         case .setClockHours(let hours):
             [(0xa2, hours.bytes)]
+        case .announcePicture(let id, let length, let partLength, let count):
+            [(0xa2, [Self.userPicture]), (0xa3, id.littleEndianBytes),
+             (0xa4, id.littleEndianBytes), (0xa5, UInt32(length).littleEndianBytes),
+             (0xa6, [UInt8(PictureTransfer.partsPerAnswer)]),
+             (0xa7, UInt16(partLength).littleEndianBytes),
+             (0xa8, UInt16(count).littleEndianBytes)]
+        case .sendPart(let index, let part):
+            [(0xa2, UInt16(index).littleEndianBytes), (0xa3, part)]
         case .setKnobReversed(let on), .set24Hours(let on), .setHolidayPictures(let on),
-             .setIdentification(let on):
+             .setTimeOnPicture(let on), .setIdentification(let on):
             [(0xa2, [on ? 1 : 0])]
         case .setMaximumCompatibility(let on):
             [(0xa2, [on ? 0 : 1])]

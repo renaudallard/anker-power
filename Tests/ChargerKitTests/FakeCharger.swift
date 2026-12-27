@@ -36,6 +36,10 @@ struct FakeCharger {
     var window: UInt8 = 30
     var status: [UInt8] = hex("00 a10131")
     var clock: [UInt8] = hex("00 a10131 a2020180")
+    /// The parts of a picture in the order they came.
+    var parts: [(index: Int, bytes: [UInt8])] = []
+    var isTakingParts = true
+    var expectedParts = 0
     /// Answers these commands with an error.
     var refused: Set<UInt16> = []
     var requests: [(message: UInt16, fields: Fields)] = []
@@ -76,6 +80,18 @@ struct FakeCharger {
             return try seal(Frame.session, 0xa00, status)
         case 0x202:
             return try seal(Frame.session, 0xa02, clock)
+        case 0x220:
+            expectedParts = Int(fields.number(0xa8) ?? 0)
+            return try seal(Frame.session, 0xa20, hex("00 a10131"))
+        case 0x221:
+            guard let index = fields.number(0xa2), let bytes = fields.typed(0xa3) else {
+                return nil
+            }
+            parts.append((Int(index), bytes))
+            let next = Int(index) + 1
+            guard isTakingParts, next % 10 == 0 || next == expectedParts else { return nil }
+            return try seal(Frame.session, 0xa21, hex("00 a10131 a20302")
+                + UInt16(next).littleEndianBytes)
         default:
             return try seal(frame.channel, frame.message | Frame.response, hex("00 a10131"))
         }

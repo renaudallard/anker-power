@@ -66,6 +66,11 @@ import CoreBluetooth
         return true
     }
 
+    var maximumPacketLength: Int {
+        // For writes with an answer the system tells what it can split.
+        peripheral?.maximumWriteValueLength(for: .withoutResponse) ?? 0
+    }
+
     func send(_ packet: [UInt8]) {
         guard let peripheral, let input else { return }
         peripheral.writeValue(Data(packet), for: input, type: .withResponse)

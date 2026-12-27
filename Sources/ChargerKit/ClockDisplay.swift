@@ -27,13 +27,14 @@
 package enum ClockFace: Hashable, Sendable {
     /// One of those built into the charger, counted from zero.
     case style(UInt8)
-    /// A picture from the original app, which the charger loads by itself.
-    case ankers(id: UInt32, address: [UInt8])
+    /// One this app only knows from the charger, and can turn on and off.
+    case other(kind: UInt8, id: UInt32, address: [UInt8])
+    /// The picture of the user that this app keeps.
     case picture(id: UInt32)
 
     private static let names = ["icl_a2345_theme1.png", "icl_a2345_theme2.png",
                                 "icl_a2345_theme3.webp"]
-    private static let ankersKind: UInt8 = 3
+    private static let stockKind: UInt8 = 3
     private static let pictureKind: UInt8 = 5
 
     package static let styles = names.indices.map { ClockFace.style(UInt8($0)) }
@@ -41,8 +42,8 @@ package enum ClockFace: Hashable, Sendable {
     init?(kind: UInt8, id: UInt32, address: [UInt8]) {
         switch kind {
         case 0..<UInt8(Self.names.count): self = .style(kind)
-        case Self.ankersKind: self = .ankers(id: id, address: address)
-        case Self.pictureKind: self = .picture(id: id)
+        case Self.stockKind, Self.pictureKind:
+            self = .other(kind: kind, id: id, address: address)
         default: return nil
         }
     }
@@ -50,7 +51,7 @@ package enum ClockFace: Hashable, Sendable {
     var kind: UInt8 {
         switch self {
         case .style(let number): number
-        case .ankers: Self.ankersKind
+        case .other(let kind, _, _): kind
         case .picture: Self.pictureKind
         }
     }
@@ -58,15 +59,18 @@ package enum ClockFace: Hashable, Sendable {
     var id: [UInt8] {
         switch self {
         case .style: []
-        case .ankers(let id, _), .picture(let id): id.littleEndianBytes
+        case .other(_, let id, _), .picture(let id): id.littleEndianBytes
         }
     }
 
-    /// The checksum of the picture. The charger does not tell that of a picture
-    /// from the original app, which itself sends zero if it does not know it.
+    /// Whether this is a picture the user made, here or in the original app.
+    package var isPicture: Bool { kind == Self.pictureKind }
+
+    /// The checksum of the picture. The charger does not tell it, and the
+    /// original app sends zero as well if it does not know it.
     var checksum: UInt32 {
         switch self {
-        case .style, .ankers: 0
+        case .style, .other: 0
         case .picture(let id): id
         }
     }
@@ -76,7 +80,7 @@ package enum ClockFace: Hashable, Sendable {
     var address: [UInt8] {
         switch self {
         case .style(let number): Array("assets/img/a2345/\(Self.names[Int(number)])".utf8)
-        case .ankers(_, let address): address
+        case .other(_, _, let address): address
         // Nothing, so that it asks for the picture over Bluetooth.
         case .picture: Array(repeating: 0, count: 16)
         }
@@ -109,6 +113,8 @@ package struct ClockDisplay: Equatable, Sendable {
     /// Shows other pictures on holidays.
     package var showsHolidays: Bool
     package var face: ClockFace
+    /// Only counts for pictures the user made.
+    package var showsTime: Bool?
 
     init?(_ fields: Fields) {
         guard let flags = fields.typed(0xa2)?.first,
@@ -118,6 +124,13 @@ package struct ClockDisplay: Equatable, Sendable {
         isOn = flags & Self.onFlag != 0
         showsHolidays = flags & Self.holidayFlag != 0
         self.face = face
+        showsTime = fields.byte(0xa6).map { $0 == 1 }
+    }
+
+    mutating func recognize(_ picture: ClockPicture) {
+        if face.isPicture, face.id == picture.id.littleEndianBytes {
+            face = .picture(id: picture.id)
+        }
     }
 
     static func flags(isOn: Bool, _ face: ClockFace) -> UInt8 {

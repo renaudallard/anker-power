@@ -41,6 +41,10 @@ import Foundation
     var isKnown = true
     /// Loses the connection at the first status request.
     var dropsWhenReady = false
+    var maximumPacketLength = 182
+    /// The longest packet with a part of a picture.
+    private(set) var longestPart = 0
+    private(set) var partTimes: [ContinuousClock.Instant] = []
     private(set) var searches = 0
     private(set) var connections = 0
     private(set) var connectionTimes: [ContinuousClock.Instant] = []
@@ -77,7 +81,13 @@ import Foundation
     }
 
     func send(_ packet: [UInt8]) {
-        guard answers, let answer = try? charger.answer(packet) else { return }
+        guard answers else { return }
+        let answer = try? charger.answer(packet)
+        if charger.requests.last?.message == 0x221 {
+            longestPart = max(longestPart, packet.count)
+            partTimes.append(.now)
+        }
+        guard let answer else { return }
         if holdsAnswers {
             held.append(answer)
             return
@@ -102,8 +112,10 @@ import Foundation
         post(.received(try charger.pressDial()))
     }
 
-    func push(_ message: UInt16) throws {
-        post(.received(try charger.seal(Frame.session, message, hex("a10131"))))
+    func push(_ message: UInt16, _ fields: String = "") throws {
+        let status = message & Frame.response != 0 ? "00" : ""
+        post(.received(try charger.seal(
+            Frame.session, message, hex(status + "a10131" + fields))))
     }
 
     func count(of command: Command) -> Int {

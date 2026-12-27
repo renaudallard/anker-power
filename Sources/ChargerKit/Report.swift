@@ -31,6 +31,14 @@ enum Report: Equatable {
     case live(Fields)
     /// Nil if the charger has none, or one unknown here.
     case clock(ClockDisplay?)
+    /// The charger does not have this picture for its clock yet.
+    case wantsPicture(id: UInt32?)
+    /// The charger agrees to take the picture announced to it.
+    case expectsPicture
+    case wantsParts(from: Int)
+    case tookPicture(id: UInt32?)
+    /// Nil if the charger does not say which one.
+    case failedPicture(id: UInt32?)
     case accepted
     case refused
     /// Something was changed on the charger itself or by another client.
@@ -48,10 +56,24 @@ enum Report: Equatable {
             return nil
         case Command.readClock.message where isAnswer:
             self = .clock(isAccepted ? ClockDisplay(fields) : nil)
+        case 0x220 where isAnswer:
+            self = isAccepted ? .expectsPicture : .failedPicture(id: nil)
+        case 0x221 where isAnswer:
+            guard isAccepted else { self = .failedPicture(id: nil); return }
+            guard let index = fields.number(0xa2) else { return nil }
+            self = .wantsParts(from: Int(index))
         case _ where isAnswer:
             self = isAccepted ? .accepted : .refused
         case 0x303:
             self = .live(fields)
+        case 0x311:
+            let id = fields.number(0xa2)
+            switch fields.byte(0xa3) {
+            case 0: self = .failedPicture(id: id)
+            case 1: self = .tookPicture(id: id)
+            case 4: self = .wantsPicture(id: id)
+            default: self = .changed
+            }
         default:
             self = .changed
         }

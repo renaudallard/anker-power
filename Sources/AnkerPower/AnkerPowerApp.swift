@@ -33,6 +33,9 @@ struct AnkerPowerApp: App {
     static let historyID = "history"
     /// Leaves room for all tabs, the button and the menu in the toolbar.
     static let windowWidth = 640.0
+    /// For what the app keeps besides its settings.
+    nonisolated static let folder = URL.applicationSupportDirectory
+        .appending(path: "com.renaudallard.anker-power")
 
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var charger: Charger
@@ -42,10 +45,10 @@ struct AnkerPowerApp: App {
 
     init() {
         let charger = Charger(radio: BluetoothRadio())
+        charger.picture = ClockPicture(savedAt: ClockPicture.file)
         _charger = State(initialValue: charger)
         _thermostat = State(initialValue: Thermostat(charger: charger) { CPUThermometer() })
-        let history = History(charger: charger, file: .applicationSupportDirectory
-            .appending(path: "com.renaudallard.anker-power/history.json"))
+        let history = History(charger: charger, file: Self.folder.appending(path: "history.json"))
         _history = State(initialValue: history)
         _ = NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: nil
@@ -126,6 +129,7 @@ private struct MenuContent: View {
         switch charger.trouble {
         case .refused: Text("The charger refused the last change")
         case .lost: Text("The last change may not have reached the charger")
+        case .noPicture: Text("The charger did not take the picture")
         case nil: EmptyView()
         }
         Divider()

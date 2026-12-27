@@ -52,6 +52,7 @@ struct ContentView: View {
         .alert("The charger refused the change", isPresented: isTelling(.refused)) {}
         .alert("The connection broke, so the change may not have reached the charger",
                isPresented: isTelling(.lost)) {}
+        .alert("The charger did not take the picture", isPresented: isTelling(.noPicture)) {}
         .onAppear { charger.trouble = nil }
     }
 

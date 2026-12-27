@@ -42,6 +42,7 @@ import Testing
         timing.confirmationGrace = .milliseconds(20)
         timing.refresh = .milliseconds(5)
         timing.retry = .milliseconds(1)
+        timing.part = .milliseconds(1)
         charger = Charger(radio: radio, defaults: defaults, timing: timing)
     }
 
@@ -463,6 +464,373 @@ import Testing
         try await Task.sleep(for: .milliseconds(20))
         #expect(charger.state == .ready)
         #expect(charger.status?.brightness == 60)
+    }
+
+    // MARK: Picture
+
+    /// For what depends on other times than usual.
+    private func connect(with timing: Charger.Timing) async throws -> Charger {
+        let charger = Charger(radio: radio, defaults: defaults, timing: timing)
+        radio.charger.acceptedTokens = [Self.token]
+        defaults.set(radio.nearby.id.uuidString, forKey: "charger")
+        radio.post(.on)
+        try await wait { charger.status != nil }
+        return charger
+    }
+
+    /// Chooses a picture the charger does not have.
+    private func choosePicture() async throws -> ClockPicture {
+        try await becomeReady()
+        return try choosePicture(on: charger)
+    }
+
+    private func choosePicture(on charger: Charger) throws -> ClockPicture {
+        let picture = ClockPicture.test(length: 3000)
+        charger.picture = picture
+        charger.perform(.setClock(isOn: true, .picture(id: picture.id)))
+        try report(4, picture)
+        return picture
+    }
+
+    /// Tells what became of a picture.
+    private func report(_ state: UInt8, _ picture: ClockPicture) throws {
+        let id = picture.id.littleEndianBytes.map { String(format: "%02x", $0) }.joined()
+        try radio.push(0x311, "a20503\(id) a30201\(String(format: "%02x", state)) a4020105")
+    }
+
+    @Test func sendsPicture() async throws {
+        let picture = try await choosePicture()
+        try await wait { charger.pictureProgress == 1 }
+        let parts = radio.charger.parts
+        #expect(parts.map(\.index) == Array(0..<24))
+        #expect(Array(parts.flatMap(\.bytes).prefix(3000)) == picture.jpeg)
+        #expect(radio.longestPart <= radio.maximumPacketLength)
+        #expect(radio.longestPart > radio.maximumPacketLength - 16)
+        try report(1, picture)
+        try await wait { charger.pictureProgress == nil }
+        #expect(charger.trouble == nil)
+        #expect(charger.state == .ready)
+    }
+
+    @Test func sendsPartsAgain() async throws {
+        let picture = try await choosePicture()
+        try await wait { charger.pictureProgress == 1 }
+        radio.charger.parts = []
+        try radio.push(0xa21, "a203021400")
+        try await wait { radio.charger.parts.count == 4 && charger.pictureProgress == 1 }
+        #expect(radio.charger.parts.map(\.index) == Array(20..<24))
+        try report(1, picture)
+        try await wait { charger.pictureProgress == nil }
+    }
+
+    /// The original app gives the charger the same time.
+    @Test func pausesBetweenParts() async throws {
+        var timing = Charger.Timing()
+        timing.part = .milliseconds(20)
+        let charger = try await connect(with: timing)
+        radio.charger.isTakingParts = false
+        _ = try choosePicture(on: charger)
+        try await wait { radio.partTimes.count == PictureTransfer.partsPerAnswer }
+        for (time, next) in zip(radio.partTimes, radio.partTimes.dropFirst()) {
+            #expect(time.duration(to: next) >= timing.part)
+        }
+    }
+
+    /// The charger asks a moment after the user chose the picture.
+    @Test(arguments: [true, false]) func followsLaterChoice(isOn: Bool) async throws {
+        try await becomeReady()
+        let picture = ClockPicture.test(length: 3000)
+        charger.picture = picture
+        charger.perform(.setClock(isOn: true, .picture(id: picture.id)))
+        charger.perform(.setClock(isOn: isOn, isOn ? .style(1) : .picture(id: picture.id)))
+        let count = radio.count(of: .readStatus)
+        try report(4, picture)
+        try radio.push(0x301)
+        try await wait { radio.count(of: .readStatus) > count }
+        #expect(charger.pictureProgress == nil)
+        #expect(!radio.charger.requests.contains { $0.message == 0x220 })
+        charger.perform(.setClock(isOn: true, .picture(id: picture.id)))
+        try report(4, picture)
+        try await wait { charger.pictureProgress == 1 }
+    }
+
+    @Test func announcesPictureOnce() async throws {
+        radio.charger.isTakingParts = false
+        let picture = try await choosePicture()
+        try await wait { radio.charger.parts.count == PictureTransfer.partsPerAnswer }
+        let count = radio.count(of: .readStatus)
+        try report(4, picture)
+        try radio.push(0x301)
+        try await wait { radio.count(of: .readStatus) > count }
+        #expect(radio.charger.requests.count { $0.message == 0x220 } == 1)
+        #expect(radio.charger.parts.count == PictureTransfer.partsPerAnswer)
+    }
+
+    /// Somebody else may turn the clock on again.
+    @Test func sendsPictureShownAgain() async throws {
+        let picture = ClockPicture.test(length: 3000)
+        charger.picture = picture
+        try await becomeReady()
+        charger.perform(.setClock(isOn: true, .picture(id: picture.id)))
+        charger.perform(.setClock(isOn: false, .picture(id: picture.id)))
+        radio.charger.clock = hex("00 a10131 a2020185 a30503") + picture.id.littleEndianBytes
+        try radio.push(0x30b)
+        try await wait { charger.status?.clock?.isOn == true }
+        try report(4, picture)
+        try await wait { charger.pictureProgress == 1 }
+        try report(0, picture)
+        try await wait { charger.pictureProgress == nil }
+        #expect(charger.trouble == nil)
+    }
+
+    /// The charger may tell the old style until it has the picture.
+    @Test func showsChosenPictureWhileSending() async throws {
+        radio.charger.isTakingParts = false
+        let picture = try await choosePicture()
+        try await wait { radio.charger.parts.count == PictureTransfer.partsPerAnswer }
+        let count = radio.count(of: .readClock)
+        try radio.push(0x30b)
+        try await wait { radio.count(of: .readClock) > count }
+        try report(4, picture)
+        try radio.push(0x30b)
+        try await wait { radio.count(of: .readClock) > count + 1 }
+        #expect(charger.status?.clock?.face == .picture(id: picture.id))
+        try report(0, picture)
+        try await wait { charger.status?.clock?.face == .style(0) }
+        #expect(charger.trouble == .noPicture)
+    }
+
+    /// The charger may ask for it long after the choice.
+    @Test func showsChosenPictureFromTheStart() async throws {
+        var timing = Charger.Timing()
+        timing.refresh = .milliseconds(5)
+        timing.poll = .seconds(60)
+        let charger = try await connect(with: timing)
+        let picture = ClockPicture.test(length: 3000)
+        charger.picture = picture
+        charger.perform(.setClock(isOn: true, .picture(id: picture.id)))
+        try await wait { charger.status?.clock?.face == .style(0) }
+        try report(4, picture)
+        try await wait { charger.pictureProgress != nil }
+        #expect(charger.status?.clock?.face == .picture(id: picture.id))
+    }
+
+    @Test func readsClockAfterPicture() async throws {
+        var timing = Charger.Timing()
+        timing.part = .milliseconds(1)
+        timing.refresh = .milliseconds(5)
+        timing.poll = .seconds(60)
+        let charger = try await connect(with: timing)
+        let picture = try choosePicture(on: charger)
+        // It also does so after the choice, which must not count.
+        try await wait { charger.pictureProgress == 1 && radio.count(of: .readClock) == 2 }
+        radio.charger.clock = hex("00 a10131 a20201c5 a30503") + picture.id.littleEndianBytes
+        try report(1, picture)
+        try await wait { charger.status?.clock?.showsHolidays == true }
+        #expect(charger.status?.clock?.face == .picture(id: picture.id))
+    }
+
+    @Test(arguments: [("00", Charger.Trouble.noPicture), ("01", nil)])
+    func noticesEndWithoutNumber(_ state: String, _ trouble: Charger.Trouble?) async throws {
+        radio.charger.isTakingParts = false
+        _ = try await choosePicture()
+        try await wait { !radio.charger.parts.isEmpty }
+        try radio.push(0x311, "a30201\(state)")
+        try await wait { charger.pictureProgress == nil }
+        #expect(charger.trouble == trouble)
+    }
+
+    /// The charger may be too busy with the picture to answer anything else.
+    @Test func staysConnectedWhileSending() async throws {
+        var timing = Charger.Timing()
+        timing.part = .milliseconds(60)
+        timing.silence = .seconds(6)
+        timing.poll = .seconds(60)
+        let charger = try await connect(with: timing)
+        let picture = ClockPicture.test(length: 14_000)
+        charger.picture = picture
+        // A choice would lead to another status.
+        try report(4, picture)
+        for progress in [0.3, 0.6, 1] {
+            try await wait { charger.pictureProgress ?? 0 >= progress }
+        }
+        #expect(radio.connections == 1)
+        #expect(radio.count(of: .readStatus) == 1)
+    }
+
+    /// The choice may not have reached the charger, which then still asks.
+    @Test func forgetsChoiceWithConnection() async throws {
+        let picture = ClockPicture.test(length: 3000)
+        charger.picture = picture
+        try await becomeReady()
+        charger.perform(.setClock(isOn: true, .style(1)))
+        radio.listener?(.disconnected)
+        try await wait { charger.state == .ready }
+        try report(4, picture)
+        try await wait { charger.pictureProgress == 1 }
+    }
+
+    /// The charger may still answer for the picture before.
+    @Test func waitsForGoAhead() async throws {
+        try await becomeReady()
+        let picture = ClockPicture.test(length: 3000)
+        charger.picture = picture
+        charger.perform(.setClock(isOn: true, .picture(id: picture.id)))
+        let id = picture.id.littleEndianBytes.map { String(format: "%02x", $0) }.joined()
+        for (message, fields) in [(0x311, "a10131 a20503\(id) a3020104"),
+                                  (0xa21, "00 a10131 a203020a00")] as [(UInt16, String)] {
+            radio.listener?(.received(
+                try radio.charger.seal(Frame.session, message, hex(fields))))
+        }
+        try await wait { charger.pictureProgress == 1 }
+        #expect(radio.charger.parts.map(\.index) == Array(0..<24))
+    }
+
+    @Test func givesUpOnStandstill() async throws {
+        radio.charger.isTakingParts = false
+        _ = try await choosePicture()
+        for count in 1...PictureTransfer.maximumRepeats + 1 {
+            try await wait { radio.charger.parts.count >= 10 * count }
+            #expect(charger.trouble == nil)
+            try radio.push(0xa21, "a203020000")
+        }
+        try await wait { charger.trouble == .noPicture }
+        #expect(charger.pictureProgress == nil)
+    }
+
+    /// The user did nothing, so there is nothing to tell.
+    @Test(arguments: [true, false])
+    func keepsQuietAboutPictureOfTheCharger(losesConnection: Bool) async throws {
+        let picture = ClockPicture.test(length: 3000)
+        charger.picture = picture
+        try await becomeReady()
+        radio.charger.isTakingParts = false
+        try report(4, picture)
+        try await wait { radio.charger.parts.count == PictureTransfer.partsPerAnswer }
+        if losesConnection {
+            radio.listener?(.disconnected)
+        } else {
+            try report(0, picture)
+        }
+        try await wait { charger.pictureProgress == nil }
+        #expect(charger.trouble == nil)
+        radio.charger.isTakingParts = true
+        try await wait { charger.state == .ready }
+        try report(4, picture)
+        try await wait { charger.pictureProgress == 1 }
+        #expect(charger.trouble == nil)
+    }
+
+    @Test func sendsOnlyItsOwnPicture() async throws {
+        try await becomeReady()
+        let count = radio.count(of: .readStatus)
+        // The charger says this right after the first report.
+        try report(4, .test(length: 100))
+        try radio.push(0x301)
+        try await wait { radio.count(of: .readStatus) > count }
+        charger.picture = .test(length: 100)
+        try report(4, .test(length: 100, seed: 2))
+        try radio.push(0xa21, "a203020000")
+        try report(0, .test(length: 100, seed: 2))
+        try await wait { radio.count(of: .readStatus) > count + 1 }
+        #expect(charger.pictureProgress == nil)
+        #expect(radio.charger.parts.isEmpty)
+        #expect(!radio.charger.requests.contains { $0.message == 0x220 })
+        #expect(charger.trouble == nil)
+    }
+
+    /// What the charger says about the old one may come late.
+    @Test func replacesPictureOnItsWay() async throws {
+        radio.charger.isTakingParts = false
+        let old = try await choosePicture()
+        try await wait { !radio.charger.parts.isEmpty }
+        let new = ClockPicture.test(length: 1000, seed: 2)
+        charger.picture = new
+        radio.charger.isTakingParts = true
+        charger.perform(.setClock(isOn: true, .picture(id: new.id)))
+        radio.charger.parts = []
+        try report(4, new)
+        try report(0, old)
+        try report(1, old)
+        try await wait { charger.pictureProgress == 1 }
+        #expect(Array(radio.charger.parts.flatMap(\.bytes).prefix(1000)) == new.jpeg)
+        #expect(charger.trouble == nil)
+        try report(1, new)
+        try await wait { charger.pictureProgress == nil }
+        #expect(charger.trouble == nil)
+    }
+
+    @Test func tellsAboutFailedPicture() async throws {
+        let picture = try await choosePicture()
+        try await wait { charger.pictureProgress == 1 }
+        try report(0, picture)
+        try await wait { charger.trouble == .noPicture }
+        #expect(charger.pictureProgress == nil)
+        #expect(charger.state == .ready)
+    }
+
+    @Test(arguments: [0x220, 0x221] as [UInt16])
+    func tellsAboutRefusedPicture(message: UInt16) async throws {
+        radio.charger.refused = [message]
+        _ = try await choosePicture()
+        try await wait { charger.trouble == .noPicture }
+        #expect(charger.pictureProgress == nil)
+        #expect(radio.charger.parts.isEmpty)
+    }
+
+    @Test func givesUpOnSilentCharger() async throws {
+        var timing = Charger.Timing()
+        timing.part = .milliseconds(1)
+        timing.picture = .milliseconds(300)
+        radio.charger.isTakingParts = false
+        let charger = try await connect(with: timing)
+        _ = try choosePicture(on: charger)
+        try await wait { charger.trouble == .noPicture }
+        #expect(charger.pictureProgress == nil)
+        #expect(radio.charger.parts.count == PictureTransfer.partsPerAnswer)
+        #expect(charger.state == .ready)
+    }
+
+    @Test func losesConnectionWhileSending() async throws {
+        radio.charger.isTakingParts = false
+        _ = try await choosePicture()
+        try await wait { !radio.charger.parts.isEmpty }
+        radio.listener?(.disconnected)
+        #expect(charger.trouble == .lost)
+        #expect(charger.pictureProgress == nil)
+        radio.charger.parts = []
+        try await wait { charger.state == .ready }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(radio.charger.parts.isEmpty)
+    }
+
+    @Test func stopsSendingForAnotherStyle() async throws {
+        radio.charger.isTakingParts = false
+        let picture = try await choosePicture()
+        try await wait { radio.charger.parts.count == PictureTransfer.partsPerAnswer }
+        charger.perform(.setClock(isOn: true, .style(1)))
+        #expect(charger.pictureProgress == nil)
+        try radio.push(0xa21, "a203020a00")
+        try report(1, picture)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(radio.charger.parts.count == PictureTransfer.partsPerAnswer)
+        #expect(charger.trouble == nil)
+    }
+
+    @Test func recognizesItsPicture() async throws {
+        let picture = ClockPicture.test(length: 100)
+        let id = picture.id.littleEndianBytes.map { String(format: "%02x", $0) }.joined()
+        radio.charger.clock = hex("00 a10131 a2020185 a30503\(id) a4020400 a6020101")
+        try await becomeReady()
+        try await wait { charger.status?.clock != nil }
+        #expect(charger.status?.clock?.face == .other(kind: 5, id: picture.id, address: [0]))
+        #expect(charger.status?.clock?.showsTime == true)
+        charger.picture = picture
+        try radio.push(0x30b)
+        try await wait { charger.status?.clock?.face == .picture(id: picture.id) }
+        charger.picture = .test(length: 101)
+        try radio.push(0x30b)
+        try await wait { charger.status?.clock?.face != .picture(id: picture.id) }
     }
 
     @Test func readsStatusOnceForManyChanges() async throws {

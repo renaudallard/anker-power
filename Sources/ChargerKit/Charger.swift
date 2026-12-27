@@ -53,6 +53,8 @@ import Observation
         case refused
         /// The connection broke before the charger answered.
         case lost
+        /// The charger did not take the picture for its clock.
+        case noPicture
     }
 
     struct Timing {
@@ -65,6 +67,10 @@ import Observation
         var refresh: Duration = .milliseconds(300)
         /// How long the last status stays when the connection is lost.
         var memory: Duration = .seconds(15)
+        /// The pause after each part of a picture, as in the original app.
+        var part: Duration = .milliseconds(60)
+        /// How long the charger may take before it asks for more of a picture.
+        var picture: Duration = .seconds(30)
         /// The first pause before connecting again. It doubles every time.
         var retry: Duration = .seconds(1)
     }
@@ -88,11 +94,14 @@ import Observation
     package private(set) var status: ChargerStatus?
     /// The user interface clears this once the user knows.
     package var trouble: Trouble?
+    /// Sent to the charger when it needs it for the clock.
+    package var picture: ClockPicture?
     /// Hears of all new readings of the ports.
     @ObservationIgnored package var listener: ((UUID, ChargerStatus) -> Void)?
 
     /// How often the connection got lost since it was last of use.
     private var failures = 0
+    private var transfer: PictureTransfer?
 
     @ObservationIgnored private let radio: any Radio
     @ObservationIgnored private let defaults: UserDefaults
@@ -108,6 +117,9 @@ import Observation
     @ObservationIgnored private var refresh: Task<Void, Never>?
     @ObservationIgnored private var retry: Task<Void, Never>?
     @ObservationIgnored private var memory: Task<Void, Never>?
+    @ObservationIgnored private var sending: Task<Void, Never>?
+    /// What the user last chose for the clock on this connection.
+    @ObservationIgnored private var choice: (isOn: Bool, face: ClockFace)?
 
     package convenience init(radio: any Radio) {
         self.init(radio: radio, defaults: .standard, timing: Timing())
@@ -123,6 +135,9 @@ import Observation
     // MARK: For the user interface
 
     package var isUnstable: Bool { failures >= Self.unstableAfter }
+
+    /// How much of a picture the charger has, or nil if it does not get one.
+    package var pictureProgress: Double? { transfer?.progress }
 
     /// Connects to the charger used last, or looks for chargers.
     package func start() {
@@ -151,6 +166,11 @@ import Observation
         let isPossible = state == .ready && status != nil
         if byUser { trouble = isPossible ? nil : .lost }
         guard isPossible else { return }
+        if case .setClock(let isOn, let face) = command {
+            // The charger asks again if it still needs the picture.
+            endTransfer()
+            choice = (isOn, face)
+        }
         status?.apply(command)
         send(command, byUser: byUser)
     }
@@ -279,7 +299,8 @@ import Observation
             tellReadings()
         case .badStatus:
             if status == nil { fail(.notUnderstood) }
-        case .clock(let clock):
+        case .clock(var clock):
+            if let picture { clock?.recognize(picture) }
             confirmed?.clock = clock
             status?.clock = clock
             applyUnanswered()
@@ -287,6 +308,25 @@ import Observation
             status?.update(live: fields)
             failures = 0
             tellReadings()
+        case .wantsPicture(let id):
+            guard let picture, picture.id == id, id != transfer?.picture.id, isWanted(picture)
+            else { break }
+            let transfer = PictureTransfer(picture, packetLength: radio.maximumPacketLength)
+            self.transfer = transfer
+            applyUnanswered()
+            sendSlowly([transfer.announcement])
+        case .expectsPicture:
+            sendParts(from: 0)
+        case .wantsParts(let index):
+            // Without a position this is about the picture before.
+            if transfer?.position != nil { sendParts(from: index) }
+        case .tookPicture(let id):
+            // This may still be about the one before.
+            if id == nil || id == transfer?.picture.id { endTransfer() }
+            readStatusSoon()
+        case .failedPicture(let id):
+            if id == nil || id == transfer?.picture.id { endTransfer(.noPicture) }
+            readStatusSoon()
         case .accepted:
             if let request { confirmed?.apply(request.command) }
             readStatusSoon()
@@ -303,6 +343,22 @@ import Observation
         for request in unanswered {
             status?.apply(request.command)
         }
+        // It may tell the old style until it has all of the picture.
+        if let transfer, isChosen(transfer.picture) {
+            status?.clock?.face = .picture(id: transfer.picture.id)
+        }
+    }
+
+    private func isChosen(_ picture: ClockPicture) -> Bool {
+        choice.map { $0.isOn && $0.face == .picture(id: picture.id) } ?? false
+    }
+
+    /// The user may have chosen something else since the charger needed the
+    /// picture, but others can turn it on again.
+    private func isWanted(_ picture: ClockPicture) -> Bool {
+        let clock = status?.clock
+        return choice == nil || isChosen(picture)
+            || clock?.isOn == true && clock?.face == .picture(id: picture.id)
     }
 
     private func tellReadings() {
@@ -332,9 +388,47 @@ import Observation
     }
 
     private func send(_ command: Command, byUser: Bool = false) {
-        guard state == .ready, let packet = try? session?.packet(for: command) else { return }
+        guard transmit(command) else { return }
         unanswered.append(Request(command: command, byUser: byUser))
+    }
+
+    private func transmit(_ command: Command) -> Bool {
+        guard state == .ready, let packet = try? session?.packet(for: command) else {
+            return false
+        }
         radio.send(packet)
+        return true
+    }
+
+    private func sendParts(from index: Int) {
+        guard transfer?.goOn(from: index) == true, let transfer else {
+            return endTransfer(.noPicture)
+        }
+        watch(for: timing.silence)
+        sendSlowly(transfer.nextParts)
+    }
+
+    /// Sends these parts of a picture, then waits for the charger to go on.
+    private func sendSlowly(_ commands: [Command]) {
+        sending?.cancel()
+        sending = Task { [weak self, timing] in
+            for command in commands {
+                guard !Task.isCancelled, self?.transmit(command) == true else { return }
+                try? await Task.sleep(for: timing.part)
+            }
+            try? await Task.sleep(for: timing.picture)
+            guard !Task.isCancelled else { return }
+            self?.endTransfer(.noPicture)
+        }
+    }
+
+    /// The charger may ask for a picture by itself. Only one the user chose
+    /// leads to trouble.
+    private func endTransfer(_ trouble: Trouble? = nil) {
+        if let trouble, let transfer, isChosen(transfer.picture) { self.trouble = trouble }
+        sending?.cancel()
+        sending = nil
+        transfer = nil
     }
 
     private func watch(for duration: Duration) {
@@ -410,6 +504,8 @@ import Observation
         refresh?.cancel()
         refresh = nil
         retry?.cancel()
+        endTransfer(.lost)
+        choice = nil
         if unanswered.contains(where: \.byUser) { trouble = .lost }
         unanswered = []
         session = nil

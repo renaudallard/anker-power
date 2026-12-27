@@ -36,9 +36,13 @@ import Testing
         var listener: ((RadioEvent) -> Void)?
         func search() {}
         func connect(to id: UUID) -> Bool { true }
+        let maximumPacketLength = 0
         func send(_ packet: [UInt8]) {}
         func disconnect() {}
     }
+
+    private static let icon = URL(filePath: #filePath)
+        .appending(path: "../../../icons/AppIcon.iconset/icon_512x512.png").standardized
 
     private struct NoThermometer: Thermometer {
         func temperature() async -> Double? { nil }
@@ -81,6 +85,7 @@ import Testing
     private func draw(_ name: String, height: CGFloat = 620, thermostat: Thermostat? = nil,
                       updates: Updates? = nil, _ view: some View) async throws {
         let charger = Charger(radio: NoRadio())
+        charger.picture = ClockPicture(imageAt: Self.icon)
         let host = NSHostingView(rootView: view
             .environment(charger)
             .environment(updates ?? Updates(current: "1"))
@@ -262,9 +267,12 @@ import Testing
     @Test func drawsDisplay() async throws {
         var status = try status()
         try await draw("display", DisplayView(status: status))
-        for (name, flags) in [("off", 0x00), ("style", 0xc2), ("ankers", 0x83)] {
-            let fields = Fields([0, 0xa2, 2, 1, UInt8(flags)])
+        for (name, flags) in [("off", 0x00), ("style", 0xc2), ("other", 0x83), ("picture", 0x85)] {
+            let picture = ClockPicture(imageAt: Self.icon)
+            let id = (picture?.id ?? 0).littleEndianBytes
+            let fields = Fields([0, 0xa2, 2, 1, UInt8(flags), 0xa3, 5, 3] + id + [0xa6, 2, 1, 1])
             status.clock = ClockDisplay(try #require(fields))
+            if let picture { status.clock?.recognize(picture) }
             try await draw("display-\(name)", DisplayView(status: status))
         }
     }

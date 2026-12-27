@@ -51,6 +51,23 @@ import Testing
         return try #require(ChargerStatus(fields))
     }
 
+    /// Each feature hangs on its own bit.
+    @Test(arguments: 0..<16) func readsCapabilities(bit: Int) throws {
+        var answer = Self.answer
+        let start = try #require(answer.indices.first {
+            answer[$0...].starts(with: hex("b70302ff06"))
+        })
+        answer.replaceSubrange(start + 3..<start + 5,
+                               with: UInt16(1 << bit).littleEndianBytes)
+        let status = try status(answer)
+        #expect((status.limits != nil) == (bit == 0))
+        #expect((status.uses24Hours != nil) == (bit == 1))
+        #expect((status.clockHours != nil) == (bit == 1))
+        #expect((status.maximumCompatibility != nil) == (bit == 5))
+        #expect(status.takesPictures == (bit == 7))
+        #expect((status.identifiesDevices != nil) == (bit == 9))
+    }
+
     @Test func readsPorts() throws {
         let status = try status()
         #expect(status.firmware == "2.1.1.6")
@@ -94,6 +111,7 @@ import Testing
         #expect(status.clockHours?.days == 0x7f)
         #expect(status.maximumCompatibility == false)
         #expect(status.identifiesDevices == true)
+        #expect(status.takesPictures)
     }
 
     @Test func readsSchedulesTimerAndPriority() throws {
@@ -213,11 +231,15 @@ import Testing
             """))
         #expect(picture.isOn)
         #expect(picture.showsHolidays)
-        #expect(picture.face == .ankers(id: 0x11223344, address: Array("hi".utf8)))
+        #expect(picture.face == .other(kind: 3, id: 0x11223344, address: Array("hi".utf8)))
+        #expect(!picture.face.isPicture)
+        #expect(picture.showsTime == true)
         let own = try #require(try clock("a2020105 a30503ffffffff"))
         #expect(!own.isOn)
         #expect(!own.showsHolidays)
-        #expect(own.face == .picture(id: 0xffffffff))
+        #expect(own.face == .other(kind: 5, id: 0xffffffff, address: []))
+        #expect(own.face.isPicture)
+        #expect(own.showsTime == nil)
         #expect(try clock("a2020182 a3050344332211")?.face == .style(2))
         #expect(try clock("a2020144")?.face == nil)
         #expect(try clock("a20101") == nil)
@@ -264,7 +286,13 @@ import Testing
         (.set24Hours(false), 0x210, "a2020100"),
         (.readClock, 0x202, ""),
         (.setHolidayPictures(true), 0x20f, "a2020101"),
-        (.setClock(isOn: false, .ankers(id: 0x11223344, address: Array("hi".utf8))), 0x205,
+        (.setTimeOnPicture(true), 0x222, "a2020101"),
+        (.announcePicture(id: 0x04030201, length: 0x17fff, partLength: 128, count: 768), 0x220, """
+            a2020102 a3050301020304 a4050301020304 a50503ff7f0100 a602010a a703028000 a803020003
+            """),
+        (.sendPart(index: 258, Array(repeating: 7, count: 16)), 0x221,
+         "a203020201 a31104 07070707070707070707070707070707"),
+        (.setClock(isOn: false, .other(kind: 3, id: 0x11223344, address: Array("hi".utf8))), 0x205,
          "a2020103 a3050344332211 a4050300000000 a50503ffffffff a603026869"),
         (.setClock(isOn: true, .picture(id: 0x04030201)), 0x205, """
             a2020185 a3050301020304 a4050301020304 a50503ffffffff
@@ -319,7 +347,8 @@ import Testing
             .setBrightness(20), .setKnobReversed(true), .set24Hours(true),
             .setMaximumCompatibility(true), .setIdentification(true), .readClock,
             .setClock(isOn: true, .style(0)), .setHolidayPictures(true),
-            .setClockHours(try #require(ClockHours([0, 0, 0, 0, 0]))),
+            .setClockHours(try #require(ClockHours([0, 0, 0, 0, 0]))), .setTimeOnPicture(true),
+            .announcePicture(id: 0, length: 0, partLength: 16, count: 0), .sendPart(index: 0, []),
         ]
         #expect(messages.allSatisfy { $0.message != 0x201 && $0.message != 0x20a })
     }
