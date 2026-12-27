@@ -166,10 +166,10 @@ made it for. The port stays as it is when you turn the rule off or quit the app.
 
 The code that talks to the charger was tested with firmware 2.1.1.6, from a Linux
 machine: connecting, the status and the live readings. The app was tried on a Mac with the
-same charger: it connects, shows the status and switches ports. The power history, the clock
-and the other commands that change settings were not tried on a charger yet, and reading the
-CPU temperature was not tried on a real Mac. The Anker cloud was not tried with a real account
-yet.
+same charger: it connects, shows the status and switches ports. The Anker cloud was tried with
+a real account and works. The power history, the clock and the other commands that change
+settings were not tried on a charger yet, and reading the CPU temperature was not tried on a
+real Mac.
 
 ## Build from source
 
