@@ -70,10 +70,10 @@ The app is not notarized. macOS blocks it the first time you open it. Go to
 2. Choose your charger, which is listed as `A2345_` and four characters.
 3. Press the dial when the charger asks for it. It remembers your Mac afterwards.
 
-The app connects to the same charger by itself from then on. It stays in the menu
-bar when you close the window.
-
-The Help menu leads to this page, the manual of the charger and the support of Anker.
+The app connects to the same charger by itself from then on. Its only icon is in the menu
+bar, not in the Dock. It stays there when you close the window, and its menu opens the window
+again. **Help** in that menu leads to this page, the manual of the charger and the support of
+Anker.
 
 If the charger does not show up, close the Anker app on your phone, as the charger
 may be busy with it.

@@ -77,13 +77,6 @@ struct AnkerPowerApp: App {
         }
         .windowResizability(.contentMinSize)
         .defaultSize(width: Self.windowWidth, height: 620)
-        .commands {
-            CommandGroup(replacing: .help) {
-                ForEach(HelpPage.allCases, id: \.self) { page in
-                    Button(page.name) { NSWorkspace.shared.open(page.url) }
-                }
-            }
-        }
 
         Window("Power History", id: Self.historyID) {
             HistoryView(history: history)
@@ -130,7 +123,7 @@ private enum HelpPage: CaseIterable {
     }
 }
 
-/// Keeps the app working in the menu bar when the window is closed.
+/// Keeps the app working in the menu bar, where it has its only icon.
 private final class AppDelegate: NSObject, NSApplicationDelegate {
     private var activity: (any NSObjectProtocol)?
 
@@ -139,6 +132,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         activity = ProcessInfo.processInfo.beginActivity(
             options: .userInitiatedAllowingIdleSystemSleep, reason: "Connected to the charger")
+        // There is no icon in the Dock to bring the window to the front.
+        NSApplication.shared.activate()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -179,6 +174,16 @@ private struct MenuContent: View {
         Button("Power History") { open(AnkerPowerApp.historyID) }
         if let version = updates.newer {
             Button("Download Version \(version)") { NSWorkspace.shared.open(Updates.page) }
+        }
+        Menu("Help") {
+            ForEach(HelpPage.allCases, id: \.self) { page in
+                Button(page.name) { NSWorkspace.shared.open(page.url) }
+            }
+            Divider()
+            Button("About Anker Power") {
+                NSApplication.shared.activate()
+                NSApplication.shared.orderFrontStandardAboutPanel(nil)
+            }
         }
         Button("Quit") { NSApplication.shared.terminate(nil) }
             .keyboardShortcut("q")
