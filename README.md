@@ -72,6 +72,8 @@ The app is not notarized. macOS blocks it the first time you open it. Go to
 The app connects to the same charger by itself from then on. It stays in the menu
 bar when you close the window.
 
+The Help menu leads to this page, the manual of the charger and the support of Anker.
+
 If the charger does not show up, close the Anker app on your phone, as the charger
 may be busy with it.
 

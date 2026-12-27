@@ -73,6 +73,13 @@ struct AnkerPowerApp: App {
         }
         .windowResizability(.contentMinSize)
         .defaultSize(width: Self.windowWidth, height: 620)
+        .commands {
+            CommandGroup(replacing: .help) {
+                ForEach(HelpPage.allCases, id: \.self) { page in
+                    Button(page.name) { NSWorkspace.shared.open(page.url) }
+                }
+            }
+        }
 
         Window("Power History", id: Self.historyID) {
             HistoryView(history: history)
@@ -92,6 +99,29 @@ struct AnkerPowerApp: App {
             if charger.state == .ready, let status = charger.status {
                 Text(status.watts.formatted(.watts(digits: 0)))
             }
+        }
+    }
+}
+
+private enum HelpPage: CaseIterable {
+    case app, manual, support
+
+    var name: String {
+        switch self {
+        case .app: "Anker Power Help"
+        case .manual: "Manual of the Charger"
+        case .support: "Anker Support"
+        }
+    }
+
+    var url: URL {
+        switch self {
+        case .app: URL(string: "https://github.com/renaudallard/anker-power#usage")!
+        case .manual: URL(string: """
+            https://service.anker.com/article-description/\
+            Anker-Prime-Charger-250W-6-Ports-GaNPrime-User-Guide-A2345
+            """)!
+        case .support: URL(string: "https://support.anker.com")!
         }
     }
 }
