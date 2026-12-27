@@ -31,6 +31,18 @@ import Testing
 @MainActor @Suite final class ChargerTests {
     private static let token = "known"
 
+    /// The app does not give up or ask again by itself, however slow the
+    /// machine is. A test about one of these times sets it.
+    private static var patient: Charger.Timing {
+        var timing = Charger.Timing()
+        timing.answer = .seconds(600)
+        timing.poll = .seconds(600)
+        timing.silence = .seconds(600)
+        timing.memory = .seconds(600)
+        timing.picture = .seconds(600)
+        return timing
+    }
+
     private let radio = FakeRadio()
     private let charger: Charger
     private let defaults: UserDefaults
@@ -39,7 +51,7 @@ import Testing
     init() throws {
         defaults = try #require(UserDefaults(suiteName: suite))
         defaults.set(Self.token, forKey: "token")
-        var timing = Charger.Timing()
+        var timing = Self.patient
         timing.confirmationGrace = .milliseconds(20)
         timing.refresh = .milliseconds(5)
         timing.retry = .milliseconds(1)
@@ -126,7 +138,7 @@ import Testing
     }
 
     @Test func forgetsStatusWhenConnectionStaysLost() async throws {
-        var timing = Charger.Timing()
+        var timing = Self.patient
         timing.memory = .milliseconds(50)
         timing.retry = .milliseconds(1)
         let charger = Charger(radio: radio, defaults: defaults, timing: timing)
@@ -142,7 +154,7 @@ import Testing
     }
 
     @Test func keepsStatusAfterShortLoss() async throws {
-        var timing = Charger.Timing()
+        var timing = Self.patient
         timing.memory = .milliseconds(300)
         timing.retry = .milliseconds(1)
         let charger = Charger(radio: radio, defaults: defaults, timing: timing)
@@ -202,7 +214,7 @@ import Testing
     }
 
     @Test func triesAgainWithSilentCharger() async throws {
-        var timing = Charger.Timing()
+        var timing = Self.patient
         timing.answer = .milliseconds(300)
         timing.retry = .milliseconds(1)
         let charger = Charger(radio: radio, defaults: defaults, timing: timing)
@@ -216,7 +228,7 @@ import Testing
     }
 
     @Test func noticesWhenChargerFallsSilent() async throws {
-        var timing = Charger.Timing()
+        var timing = Self.patient
         timing.silence = .seconds(1)
         timing.retry = .milliseconds(300)
         timing.poll = .milliseconds(10)
@@ -234,7 +246,7 @@ import Testing
 
     /// A charger that hangs up at once must not be called all the time.
     @Test func waitsLongerAfterEveryFailure() async throws {
-        var timing = Charger.Timing()
+        var timing = Self.patient
         timing.retry = .milliseconds(20)
         let charger = Charger(radio: radio, defaults: defaults, timing: timing)
         radio.dropsWhenReady = true
@@ -577,7 +589,7 @@ import Testing
 
     /// The original app gives the charger the same time.
     @Test func pausesBetweenParts() async throws {
-        var timing = Charger.Timing()
+        var timing = Self.patient
         timing.part = .milliseconds(20)
         let charger = try await connect(with: timing)
         radio.charger.isTakingParts = false
@@ -654,9 +666,8 @@ import Testing
 
     /// The charger may ask for it long after the choice.
     @Test func showsChosenPictureFromTheStart() async throws {
-        var timing = Charger.Timing()
+        var timing = Self.patient
         timing.refresh = .milliseconds(5)
-        timing.poll = .seconds(60)
         let charger = try await connect(with: timing)
         let picture = ClockPicture.test(length: 3000)
         charger.picture = picture
@@ -668,10 +679,9 @@ import Testing
     }
 
     @Test func readsClockAfterPicture() async throws {
-        var timing = Charger.Timing()
+        var timing = Self.patient
         timing.part = .milliseconds(1)
         timing.refresh = .milliseconds(5)
-        timing.poll = .seconds(60)
         let charger = try await connect(with: timing)
         let picture = try choosePicture(on: charger)
         // It also does so after the choice, which must not count.
@@ -694,10 +704,9 @@ import Testing
 
     /// The charger may be too busy with the picture to answer anything else.
     @Test func staysConnectedWhileSending() async throws {
-        var timing = Charger.Timing()
+        var timing = Self.patient
         timing.part = .milliseconds(60)
         timing.silence = .seconds(6)
-        timing.poll = .seconds(60)
         let charger = try await connect(with: timing)
         let picture = ClockPicture.test(length: 14_000)
         charger.picture = picture
@@ -831,7 +840,7 @@ import Testing
     }
 
     @Test func givesUpOnSilentCharger() async throws {
-        var timing = Charger.Timing()
+        var timing = Self.patient
         timing.part = .milliseconds(1)
         timing.picture = .milliseconds(300)
         radio.charger.isTakingParts = false
@@ -886,7 +895,7 @@ import Testing
     }
 
     @Test func readsStatusOnceForManyChanges() async throws {
-        var timing = Charger.Timing()
+        var timing = Self.patient
         timing.refresh = .milliseconds(300)
         let charger = Charger(radio: radio, defaults: defaults, timing: timing)
         radio.charger.acceptedTokens = [Self.token]
@@ -902,7 +911,7 @@ import Testing
     }
 
     @Test func pollsAsLongAsItIsConnected() async throws {
-        var timing = Charger.Timing()
+        var timing = Self.patient
         timing.poll = .milliseconds(10)
         let charger = Charger(radio: radio, defaults: defaults, timing: timing)
         radio.charger.acceptedTokens = [Self.token]
