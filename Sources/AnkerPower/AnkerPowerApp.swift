@@ -38,6 +38,7 @@ struct AnkerPowerApp: App {
         .appending(path: "com.renaudallard.anker-power")
 
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+    @State private var route: Route
     @State private var charger: Charger
     @State private var thermostat: Thermostat
     @State private var history: History
@@ -45,7 +46,9 @@ struct AnkerPowerApp: App {
     @State private var updates: Updates
 
     init() {
-        let charger = Charger(radio: BluetoothRadio())
+        let route = Route()
+        _route = State(initialValue: route)
+        let charger = route.charger
         charger.picture = ClockPicture(savedAt: ClockPicture.file)
         _charger = State(initialValue: charger)
         _thermostat = State(initialValue: Thermostat(charger: charger) { CPUThermometer() })
@@ -66,6 +69,7 @@ struct AnkerPowerApp: App {
     var body: some Scene {
         Window("Anker Power", id: Self.windowID) {
             ContentView()
+                .environment(route)
                 .environment(charger)
                 .environment(thermostat)
                 .environment(updates)

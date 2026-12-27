@@ -41,7 +41,8 @@ struct DisplayView: View {
             }
             if let clock = status.clock {
                 Section("Clock") {
-                    ClockSettings(clock: clock, takesPictures: status.takesPictures)
+                    ClockSettings(clock: clock,
+                                  takesPictures: status.takesPictures && !charger.isCloud)
                     if clock.isOn, let hours = status.clockHours {
                         ClockHoursSettings(hours: hours)
                     }

@@ -38,6 +38,10 @@ struct ConnectionView: View {
         The charger also turns Bluetooth off when it is connected to Anker over Wi-Fi. Block its \
         internet access in your router, then unplug the charger for a moment.
         """
+    private static let notInCloud = """
+        The charger needs power and Wi-Fi, and your router has to let the charger and this Mac \
+        reach the internet on port 8883. If that does not help, sign out and in again.
+        """
 
     @Environment(Charger.self) private var charger
     @Environment(Names.self) private var names
@@ -47,12 +51,14 @@ struct ConnectionView: View {
 
     var body: some View {
         switch state {
+        case .off(.signedOut):
+            SignInView()
         case .off(let problem):
             off(problem)
         case .choosing:
             choice
         case .waiting:
-            progress("Looking for your charger", isUnstable
+            progress("Looking for your charger", charger.isCloud ? Self.notInCloud : isUnstable
                 ? "The connection keeps breaking. Move the Mac closer to the charger."
                 : Self.notFound)
         case .connecting:
@@ -60,7 +66,7 @@ struct ConnectionView: View {
         case .confirming(let end):
             confirmation(until: end)
         case .ready:
-            progress("Reading the status", "")
+            progress("Reading the status", charger.isCloud ? Self.notInCloud : "")
         case .failed(let failure):
             failed(failure)
         }
@@ -75,6 +81,7 @@ struct ConnectionView: View {
             if problem == .notAllowed, let settings = URL(string: Self.privacySettings) {
                 Button("Open System Settings") { NSWorkspace.shared.open(settings) }
             }
+            RouteButton()
         }
     }
 
@@ -82,15 +89,23 @@ struct ConnectionView: View {
         ContentUnavailableView {
             Label("Choose your charger", systemImage: "powerplug")
         } description: {
-            Text("Chargers in reach appear here. " + Self.notFound)
+            Text(charger.isCloud
+                ? "The chargers of your Anker account appear here if this Mac can reach the "
+                    + "internet. Add yours in the Anker app first."
+                : "Chargers in reach appear here. " + Self.notFound)
         } actions: {
-            ForEach(found) { charger in
-                Button(names.name(of: charger.id) ?? charger.name) {
-                    self.charger.choose(charger)
+            VStack(spacing: 16) {
+                HStack {
+                    ForEach(found) { charger in
+                        Button(names.name(of: self.charger.id(of: charger.id)) ?? charger.name) {
+                            self.charger.choose(charger)
+                        }
+                            .buttonStyle(.borderedProminent)
+                    }
+                    ProgressView().controlSize(.small)
                 }
-                    .buttonStyle(.borderedProminent)
+                wayButtons
             }
-            ProgressView().controlSize(.small)
         }
     }
 
@@ -103,7 +118,17 @@ struct ConnectionView: View {
         } description: {
             Text(advice)
         } actions: {
-            AnotherChargerButton()
+            VStack(spacing: 16) {
+                AnotherChargerButton()
+                wayButtons
+            }
+        }
+    }
+
+    private var wayButtons: some View {
+        HStack {
+            RouteButton()
+            SignOutButton()
         }
     }
 
@@ -140,6 +165,7 @@ extension RadioProblem {
         case .off: "Bluetooth is off"
         case .notAllowed: "Bluetooth is not allowed"
         case .unsupported: "Bluetooth is not available"
+        case .signedOut: "Not signed in"
         }
     }
 
@@ -148,7 +174,8 @@ extension RadioProblem {
         case .notReady: "Allow Anker Power to use it if macOS asks you."
         case .off: "Turn it on to connect to the charger."
         case .notAllowed: "Allow Anker Power to use Bluetooth in the privacy settings."
-        case .unsupported: "This Mac cannot connect to the charger."
+        case .unsupported: "Use the Anker cloud to connect to the charger."
+        case .signedOut: "Sign in to your Anker account."
         }
     }
 }

@@ -9,7 +9,7 @@
 <p align="center">
   <b>Native macOS app for the Anker Prime 250 W charger</b>
   <br>
-  <sub>Shows what every port delivers and changes the settings of the charger, directly over Bluetooth.</sub>
+  <sub>Shows what every port delivers and changes the settings of the charger, directly over Bluetooth or through the Anker cloud.</sub>
 </p>
 
 <p align="center">
@@ -48,10 +48,11 @@ in the version sold outside mainland China.
   the holidays
 - **Names** - call the charger and its ports what you like, only on your Mac
 - **Updates** - tells you when there is a new version of this app
-- **No account** - talks to the charger over Bluetooth only, no cloud and no Wi-Fi needed
+- **No account needed** - talks to the charger over Bluetooth, without cloud or Wi-Fi
+- **Anker cloud** - if you prefer, talks to it over Wi-Fi and your Anker account instead
 
-Firmware updates are left to the original app. So is what needs an Anker account: setting
-up Wi-Fi, control from afar, and the clock pictures that Anker offers.
+Firmware updates, setting up Wi-Fi and the clock pictures that Anker offers are left to the
+original app.
 
 ## Install
 
@@ -78,15 +79,35 @@ If the charger does not show up, close the Anker app on your phone, as the charg
 may be busy with it.
 
 The charger also ends the Bluetooth connection, and does not show up any more, once it is
-connected to the servers of Anker over Wi-Fi. Block its internet access in your router, or at
-least port 8883, then unplug the charger for a moment. The Anker app cannot control it from
-afar then.
+connected to the servers of Anker over Wi-Fi. Either use the Anker cloud, or block the internet
+access of the charger in your router, or at least port 8883, then unplug it for a moment. The
+Anker app cannot control it from afar then.
 
 The charger may take a while to turn a port on or off. The port says "waiting for the
 charger" until it does.
 
 All ports lose power for a few seconds when the charging mode or the limits change.
 The app asks before it does that.
+
+### Anker cloud
+
+The charger is either on Bluetooth or in the cloud, so you choose one of them: **Use the Anker
+Cloud** and **Use Bluetooth** are on the page that looks for the charger, and in the menu at the
+top right of the window.
+
+1. Add the charger to your account and to your Wi-Fi in the Anker app.
+2. Click **Use the Anker Cloud** and sign in with the email and password of that account.
+3. Choose your charger.
+
+Signing in may sign you out of the Anker app on your phone. Your password only goes to Anker and
+is not saved. The app keeps what it gets for it in your keychain until you choose **Sign Out of
+Anker**. After an update of the app, macOS may ask whether it may use that entry; choose **Always
+Allow**, or it asks again at the next start. Accounts of mainland China, which have no password,
+do not work.
+
+Your names, temperature rules and power history also show up in the cloud if you connect the
+charger over Bluetooth with this version before you first use the cloud. Otherwise Bluetooth and
+the cloud each keep their own. Pictures of your own for the clock only work over Bluetooth.
 
 ### Names
 
@@ -144,7 +165,8 @@ The code that talks to the charger was tested with firmware 2.1.1.6, from a Linu
 machine: connecting, the status and the live readings. The app was tried on a Mac with the
 same charger: it connects, shows the status and switches ports. The power history, the clock
 and the other commands that change settings were not tried on a charger yet, and reading the
-CPU temperature was not tried on a real Mac.
+CPU temperature was not tried on a real Mac. The Anker cloud was not tried with a real account
+yet.
 
 ## Build from source
 
@@ -161,13 +183,14 @@ swift test                   # run the tests
 | Component | Details |
 |---|---|
 | **Connection** | CoreBluetooth, one connection at a time. Reconnects when the charger comes back in reach, and waits longer after each failed attempt, up to about a minute. |
+| **Anker cloud** | HTTPS for the login, then MQTT over TLS with a certificate that Anker gives to the account. The messages are the same as over Bluetooth. |
 | **Encryption** | P-256 key exchange, then AES-128-GCM, with CryptoKit. The charger asks for a press on the dial before it accepts a new client. |
-| **Readings** | The charger sends live values about once a second for ten seconds, so the app asks again every eight. |
-| **Settings** | Stored on the charger. The app reads them every eight seconds and after every change, also when it was made on the charger or the phone. |
+| **Readings** | The charger sends live values about once a second for ten seconds, so the app asks again every eight. In the cloud it asks every fifteen, with a pause between. |
+| **Settings** | Stored on the charger. The app reads them as often as the readings and after every change, also when it was made on the charger or the phone. |
 | **Power history** | Kept on the Mac only, in `~/Library/Application Support/com.renaudallard.anker-power/history.json`. Saved every five minutes while the charger is connected, and when you quit. A file it cannot read is kept under another name. Daily totals stay until you quit the app and delete the file. |
 | **Clock picture** | A JPEG of 480 x 200 pixels and at most 96 KB. Kept on the Mac beside the power history, in `clock.jpg`. |
 | **CPU temperature** | Read every five seconds from the sensors of the processor, while a rule is on or the tab is open. The average of six readings counts, and a port switches at most once a minute. macOS has no public interface for these sensors, so a new Mac may not work. |
-| **Updates** | Asks GitHub for the latest release when it starts and every 12 hours. It waits up to an hour for the network, and tries again an hour after a failure. The app uses the internet for nothing else. It offers the download page and never installs anything by itself. |
+| **Updates** | Asks GitHub for the latest release when it starts and every 12 hours. It waits up to an hour for the network, and tries again an hour after a failure. Apart from the Anker cloud, the app uses the internet for nothing else. It offers the download page and never installs anything by itself. |
 | **Ownership** | The app never sends the messages that link the charger to an Anker account or reset it. |
 
 ## Project structure
@@ -186,7 +209,13 @@ Sources/ChargerKit/
     SavedLimits.swift    Limits with a name
     Report.swift         What messages from the charger mean
     Status.swift         Ports and settings of the charger
-    Radio.swift          What is needed from Bluetooth
+    Radio.swift          What is needed from Bluetooth or the cloud
+    CloudRadio.swift     The way to the charger through the cloud
+    CloudAPI.swift       Login, chargers and certificate of the account
+    CloudAccess.swift    What the cloud gives the app
+    CloudEnvelope.swift  How messages travel in the cloud
+    PasswordCipher.swift Encryption of the password
+    MQTT.swift           Packets of the message server
     Charger.swift        Connection state for the user interface
     Thermostat.swift     Switching ports by temperature
     PowerLog.swift       Energy per ten minutes and per day
@@ -196,6 +225,10 @@ Sources/SMC/
 Sources/AnkerPower/
     AnkerPowerApp.swift  Windows and menu bar
     BluetoothRadio.swift CoreBluetooth connection
+    Route.swift          Choice between Bluetooth and the cloud
+    NetworkWire.swift    Encrypted connection to the cloud
+    KeychainVault.swift  Keeps the login in the keychain
+    SignInView.swift     Login to the Anker account
     ContentView.swift    Tabs, or the connection screen
     ConnectionView.swift Choosing and connecting to a charger
     PortsView.swift      Readings and switches

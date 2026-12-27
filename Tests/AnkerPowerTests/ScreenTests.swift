@@ -75,17 +75,19 @@ import Testing
 
     private func draw(_ name: String, height: CGFloat = 620, thermostat: Thermostat? = nil,
                       updates: Updates? = nil, portNames: [PortGroup: String] = [:],
-                      _ view: some View) async throws {
+                      isCloud: Bool = false, _ view: some View) async throws {
         let suite = "ScreenTests-\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         defaults.set(UUID().uuidString, forKey: "charger")
-        let charger = Charger(radio: NoRadio(), defaults: defaults, timing: Charger.Timing())
+        let charger = Charger(radio: NoRadio(isCloud: isCloud), defaults: defaults,
+                              timing: Charger.Timing())
         let names = Names(charger: charger, defaults: defaults)
         for (group, name) in portNames { names[group] = name }
         charger.picture = ClockPicture(imageAt: Self.icon)
         let host = NSHostingView(rootView: view
             .environment(charger)
+            .environment(Route(charger: charger))
             .environment(updates ?? Updates(current: "1"))
             .environment(names)
             .environment(thermostat ?? Thermostat(charger: charger) { NoThermometer() }))
@@ -288,6 +290,16 @@ import Testing
     func drawsConnection(_ name: String, _ state: Charger.State) async throws {
         try await draw("connection-\(name)", height: 480, ConnectionView(
             state: state, found: [FoundCharger(id: UUID(), name: "A2345_TEST")],
+            isUnstable: false))
+    }
+
+    @Test(arguments: [
+        ("signed-out", Charger.State.off(.signedOut)), ("choosing", .choosing),
+        ("waiting", .waiting), ("reading", .ready),
+    ])
+    func drawsCloud(_ name: String, _ state: Charger.State) async throws {
+        try await draw("cloud-\(name)", height: 480, isCloud: true, ConnectionView(
+            state: state, found: [FoundCharger(id: UUID(), name: "My charger")],
             isUnstable: false))
     }
 

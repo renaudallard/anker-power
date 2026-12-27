@@ -99,6 +99,9 @@ struct StatusView: View {
                     isRenaming = true
                 }
                 AnotherChargerButton()
+                Divider()
+                RouteButton()
+                SignOutButton()
             }
         }
         .alert("Name of the charger", isPresented: $isRenaming) {
