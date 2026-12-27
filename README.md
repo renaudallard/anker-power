@@ -43,8 +43,8 @@ in the version sold outside mainland China.
   your own limits
 - **Compatibility** - the "Maximum compatibility" and "Identify devices" switches
 - **Display** - brightness, screen timeout, clock format and direction of the dial
-- **Clock** - show a clock when the display turns off, in one of three styles, and festive
-  pictures during the holidays
+- **Clock** - show a clock when the display turns off, in one of three styles, at the hours
+  and on the days you choose, and festive pictures during the holidays
 - **Updates** - tells you when there is a new version of this app
 - **No account** - talks to the charger over Bluetooth only, no cloud and no Wi-Fi needed
 

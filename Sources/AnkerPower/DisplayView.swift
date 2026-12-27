@@ -41,6 +41,9 @@ struct DisplayView: View {
             if let clock = status.clock {
                 Section("Clock") {
                     ClockSettings(clock: clock)
+                    if clock.isOn, let hours = status.clockHours {
+                        ClockHoursSettings(hours: hours)
+                    }
                 }
             }
         }
@@ -128,4 +131,39 @@ private struct ClockSettings: View {
     private var faces: [ClockFace] {
         ClockFace.styles + (ClockFace.styles.contains(clock.face) ? [] : [clock.face])
     }
+}
+
+private struct ClockHoursSettings: View {
+    @Environment(Charger.self) private var charger
+    /// Nil while the user has not changed any.
+    @State private var draft: ClockHours?
+    /// Those of the charger.
+    let hours: ClockHours
+
+    var body: some View {
+        DatePicker("From", selection: editing.start.date, displayedComponents: .hourAndMinute)
+            .onChange(of: hours) { before, after in
+                // Follow the charger, unless the user is in the middle of a change.
+                if draft == before || draft == after { draft = nil }
+            }
+        DatePicker("Until", selection: editing.end.date, displayedComponents: .hourAndMinute)
+        DaysPicker(days: editing.days)
+        if shown != hours {
+            HStack {
+                if shown.days.isEmpty {
+                    Text("Choose at least one day.").foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Revert") { draft = nil }
+                Button("Apply") {
+                    charger.perform(.setClockHours(shown))
+                    draft = nil
+                }
+                .disabled(shown.days.isEmpty)
+            }
+        }
+    }
+
+    private var shown: ClockHours { draft ?? hours }
+    private var editing: Binding<ClockHours> { Binding { shown } set: { draft = $0 } }
 }

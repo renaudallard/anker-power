@@ -69,17 +69,41 @@ package struct PortReading: Equatable, Sendable {
     }
 }
 
-/// The days are bits, Monday first. No days means once.
-package struct Schedule: Equatable, Sendable {
-    package var isOn: Bool
+package struct TimeOfDay: Equatable, Sendable {
     package var hour: UInt8
     package var minute: UInt8
-    package var days: UInt8
 
-    package init(isOn: Bool, hour: UInt8, minute: UInt8, days: UInt8) {
-        self.isOn = isOn
+    package init(hour: UInt8, minute: UInt8) {
         self.hour = hour
         self.minute = minute
+    }
+}
+
+/// The lowest bit is Monday.
+package struct Weekdays: OptionSet, ExpressibleByIntegerLiteral, Sendable {
+    package let rawValue: UInt8
+
+    package init(rawValue: UInt8) { self.rawValue = rawValue }
+    package init(integerLiteral rawValue: UInt8) { self.init(rawValue: rawValue) }
+
+    package subscript(day: Int) -> Bool {
+        get { contains(Weekdays(rawValue: 1 << day)) }
+        set {
+            let day = Weekdays(rawValue: 1 << day)
+            if newValue { formUnion(day) } else { subtract(day) }
+        }
+    }
+}
+
+package struct Schedule: Equatable, Sendable {
+    package var isOn: Bool
+    package var time: TimeOfDay
+    /// None means once.
+    package var days: Weekdays
+
+    package init(isOn: Bool, hour: UInt8, minute: UInt8, days: Weekdays) {
+        self.isOn = isOn
+        time = TimeOfDay(hour: hour, minute: minute)
         self.days = days
     }
 
@@ -87,10 +111,11 @@ package struct Schedule: Equatable, Sendable {
     init?(_ bytes: ArraySlice<UInt8>) {
         let bytes = Array(bytes)
         guard bytes.count == 4, bytes[0] <= 1 else { return nil }
-        self.init(isOn: bytes[0] == 1, hour: bytes[1], minute: bytes[2], days: bytes[3])
+        self.init(isOn: bytes[0] == 1, hour: bytes[1], minute: bytes[2],
+                  days: Weekdays(rawValue: bytes[3]))
     }
 
-    var bytes: [UInt8] { [isOn ? 1 : 0, hour, minute, days] }
+    var bytes: [UInt8] { [isOn ? 1 : 0, time.hour, time.minute, days.rawValue] }
 }
 
 package struct PortControl: Equatable, Sendable {
@@ -180,6 +205,7 @@ package struct ChargerStatus: Equatable, Sendable {
     package private(set) var uses24Hours: Bool?
     /// Not part of the answer to a status request.
     package var clock: ClockDisplay?
+    package private(set) var clockHours: ClockHours?
     package private(set) var maximumCompatibility: Bool?
     package private(set) var identifiesDevices: Bool?
 
@@ -220,6 +246,7 @@ package struct ChargerStatus: Equatable, Sendable {
         knobIsReversed = fields.byte(0xb4).map { $0 == 1 }
         if capabilities.contains(.clock) {
             uses24Hours = fields.byte(0xb5).map { $0 == 1 }
+            clockHours = ClockHours(fields.typed(0xb9))
         }
         if capabilities.contains(.maximumCompatibility) {
             maximumCompatibility = fields.byte(0xbb).map { $0 == 0 }
@@ -277,6 +304,8 @@ package struct ChargerStatus: Equatable, Sendable {
         case .setClock(let isOn, let face):
             clock?.isOn = isOn
             clock?.face = face
+        case .setClockHours(let hours):
+            clockHours = hours
         case .setHolidayPictures(let on):
             clock?.showsHolidays = on
         case .setMaximumCompatibility(let on):

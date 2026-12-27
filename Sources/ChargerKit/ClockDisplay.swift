@@ -83,6 +83,22 @@ package enum ClockFace: Hashable, Sendable {
     }
 }
 
+/// When the clock is shown.
+package struct ClockHours: Equatable, Sendable {
+    package var start: TimeOfDay
+    package var end: TimeOfDay
+    package var days: Weekdays
+
+    init?(_ bytes: [UInt8]?) {
+        guard let bytes, bytes.count >= 5 else { return nil }
+        start = TimeOfDay(hour: bytes[0], minute: bytes[1])
+        end = TimeOfDay(hour: bytes[2], minute: bytes[3])
+        days = Weekdays(rawValue: bytes[4])
+    }
+
+    var bytes: [UInt8] { [start.hour, start.minute, end.hour, end.minute, days.rawValue] }
+}
+
 /// The clock that replaces the display once that turns off.
 package struct ClockDisplay: Equatable, Sendable {
     private static let onFlag: UInt8 = 0x80

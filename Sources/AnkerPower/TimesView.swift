@@ -111,24 +111,33 @@ private struct ScheduleSection: View {
         Section {
             Toggle(title, isOn: $schedule.isOn)
             if schedule.isOn {
-                DatePicker("Time", selection: $schedule.time, displayedComponents: .hourAndMinute)
-                HStack(spacing: 4) {
-                    ForEach(Schedule.week, id: \.self) { day in
-                        Toggle(Schedule.name(of: day), isOn: $schedule[repeatsOn: day])
-                            .toggleStyle(.button)
-                    }
-                }
-                .fixedSize()
+                DatePicker("Time", selection: $schedule.time.date,
+                           displayedComponents: .hourAndMinute)
+                DaysPicker(days: $schedule.days)
             }
         } footer: {
-            if schedule.isOn, schedule.days == 0 {
+            if schedule.isOn, schedule.days.isEmpty {
                 Text("Happens once, as no day is chosen.")
             }
         }
     }
 }
 
-extension Schedule {
+struct DaysPicker: View {
+    @Binding var days: Weekdays
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(Weekdays.week, id: \.self) { day in
+                Toggle(Weekdays.name(of: day), isOn: $days[day])
+                    .toggleStyle(.button)
+            }
+        }
+        .fixedSize()
+    }
+}
+
+extension Weekdays {
     /// The days as the charger counts them, in the order the user is used to.
     static var week: [Int] {
         (0..<7).map { (Calendar.current.firstWeekday + 5 + $0) % 7 }
@@ -137,23 +146,11 @@ extension Schedule {
     static func name(of day: Int) -> String {
         Calendar.current.shortStandaloneWeekdaySymbols[(day + 1) % 7]
     }
+}
 
-    static func unset(hour: UInt8) -> Schedule {
-        Schedule(isOn: false, hour: hour, minute: 0, days: 0)
-    }
-
-    subscript(repeatsOn day: Int) -> Bool {
-        get { days & 1 << day != 0 }
-        set { days = newValue ? days | 1 << day : days & ~(1 << day) }
-    }
-
-    func collides(with other: Schedule) -> Bool {
-        isOn && other.isOn && hour == other.hour && minute == other.minute
-            && (days & other.days != 0 || days == 0 || other.days == 0)
-    }
-
-    /// The time on a day without a change to or from daylight saving time.
-    var time: Date {
+extension TimeOfDay {
+    /// This time on a day without a change to or from daylight saving time.
+    var date: Date {
         get {
             let parts = DateComponents(year: 2001, month: 1, day: 1,
                                        hour: Int(hour), minute: Int(minute))
@@ -165,14 +162,25 @@ extension Schedule {
             minute = UInt8(clamping: parts.minute ?? 0)
         }
     }
+}
+
+extension Schedule {
+    static func unset(hour: UInt8) -> Schedule {
+        Schedule(isOn: false, hour: hour, minute: 0, days: 0)
+    }
+
+    func collides(with other: Schedule) -> Bool {
+        isOn && other.isOn && time == other.time
+            && (!days.isDisjoint(with: other.days) || days.isEmpty || other.days.isEmpty)
+    }
 
     var summary: String {
-        let chosen = Self.week.filter { self[repeatsOn: $0] }.map(Self.name)
+        let chosen = Weekdays.week.filter { days[$0] }.map(Weekdays.name)
         let repeats = switch chosen.count {
         case 0: "once"
         case 7: "every day"
         default: chosen.formatted(.list(type: .and, width: .narrow))
         }
-        return "\(time.formatted(date: .omitted, time: .shortened)), \(repeats)"
+        return "\(time.date.formatted(date: .omitted, time: .shortened)), \(repeats)"
     }
 }

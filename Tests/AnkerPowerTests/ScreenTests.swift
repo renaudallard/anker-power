@@ -56,7 +56,7 @@ import Testing
         (0xad, [1, 0xff, 12, 0, 0, 0xff, 12, 0, 0, 0] + [0, 0, 0, 0, 0, 0, 0, 0, 1]),
         (0xae, [1, 0xff, 12, 0, 0, 0xff, 12, 0, 0, 0] + [0, 0, 0, 0, 0, 0, 0, 0, 1]),
         (0xb0, [2]), (0xb1, [5]), (0xb2, [0, 0]), (0xb3, [60]), (0xb4, [0]), (0xb5, [1]),
-        (0xb7, [0xff, 0x06]), (0xb8, [1, 0, 70, 65, 45, 45, 24]),
+        (0xb7, [0xff, 0x06]), (0xb8, [1, 0, 70, 65, 45, 45, 24]), (0xb9, [9, 0, 21, 30, 0x1f]),
         (0xba, [0x3b, 0, 0, 0x3b, 0, 0, 0x3b, 0, 0, 0x3b, 0, 0]), (0xbb, [1]),
         (0xbd, [0xac, 0x05, 0, 0, 0xe8, 0x04, 0, 0]
             + [0xfa, 0xff, 0xfb, 0xff, 0xfa, 0xff, 0xfb, 0xff]),
@@ -339,14 +339,14 @@ import Testing
 
 @Suite struct ScheduleTests {
     @Test func countsDaysFromMonday() {
-        #expect(Set(Schedule.week) == Set(0..<7))
-        #expect(Schedule.name(of: 0) == Calendar.current.shortStandaloneWeekdaySymbols[1])
-        #expect(Schedule.name(of: 6) == Calendar.current.shortStandaloneWeekdaySymbols[0])
+        #expect(Set(Weekdays.week) == Set(0..<7))
+        #expect(Weekdays.name(of: 0) == Calendar.current.shortStandaloneWeekdaySymbols[1])
+        #expect(Weekdays.name(of: 6) == Calendar.current.shortStandaloneWeekdaySymbols[0])
         var schedule = Schedule.unset(hour: 7)
-        schedule[repeatsOn: 0] = true
-        schedule[repeatsOn: 6] = true
+        schedule.days[0] = true
+        schedule.days[6] = true
         #expect(schedule.days == 0x41)
-        schedule[repeatsOn: 0] = false
+        schedule.days[0] = false
         #expect(schedule.days == 0x40)
     }
 
@@ -367,10 +367,9 @@ import Testing
         var schedule = Schedule.unset(hour: 7)
         for hour: UInt8 in 0..<24 {
             for minute: UInt8 in 0..<60 {
-                let source = Schedule(isOn: true, hour: hour, minute: minute, days: 0)
-                schedule.time = source.time
-                #expect(schedule.hour == hour)
-                #expect(schedule.minute == minute)
+                let time = TimeOfDay(hour: hour, minute: minute)
+                schedule.time.date = time.date
+                #expect(schedule.time == time)
             }
         }
     }

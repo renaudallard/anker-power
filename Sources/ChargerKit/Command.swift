@@ -48,6 +48,7 @@ package enum Command: Equatable, Sendable {
     case set24Hours(Bool)
     /// The charger has no message for only one of these.
     case setClock(isOn: Bool, ClockFace)
+    case setClockHours(ClockHours)
     case setHolidayPictures(Bool)
     case setMaximumCompatibility(Bool)
     case setIdentification(Bool)
@@ -73,6 +74,7 @@ package enum Command: Equatable, Sendable {
         case .setKnobReversed: 0x20e
         case .set24Hours: 0x210
         case .setClock: 0x205
+        case .setClockHours: 0x213
         case .setHolidayPictures: 0x20f
         case .setMaximumCompatibility: 0x214
         case .setIdentification: 0x223
@@ -105,6 +107,8 @@ package enum Command: Equatable, Sendable {
         case .setClock(let isOn, let face):
             [(0xa2, [ClockDisplay.flags(isOn: isOn, face)]), (0xa3, face.id),
              (0xa4, face.checksum.littleEndianBytes), (0xa5, Self.white), (0xa6, face.address)]
+        case .setClockHours(let hours):
+            [(0xa2, hours.bytes)]
         case .setKnobReversed(let on), .set24Hours(let on), .setHolidayPictures(let on),
              .setIdentification(let on):
             [(0xa2, [on ? 1 : 0])]

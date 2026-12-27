@@ -89,6 +89,9 @@ import Testing
         #expect(status.brightness == 60)
         #expect(status.knobIsReversed == false)
         #expect(status.uses24Hours == true)
+        #expect(status.clockHours?.start == TimeOfDay(hour: 9, minute: 0))
+        #expect(status.clockHours?.end == TimeOfDay(hour: 21, minute: 0))
+        #expect(status.clockHours?.days == 0x7f)
         #expect(status.maximumCompatibility == false)
         #expect(status.identifiesDevices == true)
     }
@@ -134,13 +137,14 @@ import Testing
         let schedule = Schedule(isOn: true, hour: 7, minute: 30, days: 0x1f)
         var draft = LimitsDraft(try #require(status.limits))
         draft[watts: .c1] = 20
+        let hours = try #require(ClockHours(hex("1530060f41")))
         for command: Command in [
             .readStatus, .readLive, .switchPort(.c2, on: false),
             .setTimer(.c3, on: true, seconds: 900), .setSchedule(.a, turnsOn: true, schedule),
             .setSchedule(.c1, turnsOn: false, schedule), .setMode(.priority),
             .setPriority([.c1, .c4]), .setScreenTimeout(.never), .setBrightness(80),
             .setKnobReversed(true), .set24Hours(false), .setMaximumCompatibility(true),
-            .setIdentification(false),
+            .setIdentification(false), .setClockHours(hours),
         ] {
             status.apply(command)
         }
@@ -160,6 +164,7 @@ import Testing
         #expect(status.uses24Hours == false)
         #expect(status.maximumCompatibility == true)
         #expect(status.identifiesDevices == false)
+        #expect(status.clockHours == hours)
         let stored = status.limits
         status.apply(.setLimits(draft.limits))
         #expect(status.mode == .custom)
@@ -282,6 +287,16 @@ import Testing
                 + [0xa6, UInt8(address.count + 1), 4] + address)
     }
 
+    @Test func encodesClockHours() throws {
+        let hours = try #require(ClockHours(hex("1530060f41")))
+        #expect(hours.start == TimeOfDay(hour: 21, minute: 48))
+        #expect(hours.end == TimeOfDay(hour: 6, minute: 15))
+        #expect(hours.days[0] && hours.days[6] && !hours.days[1])
+        #expect(Command.setClockHours(hours).message == 0x213)
+        #expect(payload(.setClockHours(hours)) == hex("a20604 1530060f41"))
+        #expect(ClockHours(hex("1530060f")) == nil)
+    }
+
     @Test func encodesLimits() throws {
         let limits = try #require(CustomLimits(
             limits: hex("0100 0f1619140f"), protocols: hex("0200000b00000b0000020000")))
@@ -304,6 +319,7 @@ import Testing
             .setBrightness(20), .setKnobReversed(true), .set24Hours(true),
             .setMaximumCompatibility(true), .setIdentification(true), .readClock,
             .setClock(isOn: true, .style(0)), .setHolidayPictures(true),
+            .setClockHours(try #require(ClockHours([0, 0, 0, 0, 0]))),
         ]
         #expect(messages.allSatisfy { $0.message != 0x201 && $0.message != 0x20a })
     }
