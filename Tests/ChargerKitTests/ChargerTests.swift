@@ -149,6 +149,8 @@ import Testing
         radio.failures = .max
         radio.listener?(.disconnected)
         try await wait { charger.status == nil }
+        #expect(charger.settings == nil)
+        #expect(charger.calmStatus == nil)
         radio.failures = 0
         try await wait { charger.status != nil }
     }
@@ -403,6 +405,73 @@ import Testing
         #expect(charger.status?.brightness == 60)
         radio.listener?(.disconnected)
         #expect(charger.trouble == nil)
+    }
+
+    /// A live message with this much power on the first port.
+    private func push(centiwatts: UInt16) throws {
+        try radio.push(0x303, "a2080401204e8813"
+            + centiwatts.littleEndianBytes.map { String(format: "%02x", $0) }.joined())
+    }
+
+    private func readyCharger(calm: Duration, poll: Duration) async throws -> Charger {
+        var timing = Self.patient
+        timing.calm = calm
+        timing.poll = poll
+        timing.refresh = .milliseconds(5)
+        let charger = Charger(radio: radio, defaults: defaults, timing: timing)
+        radio.charger.acceptedTokens = [Self.token]
+        defaults.set(radio.nearby.id.uuidString, forKey: "charger")
+        radio.post(.on)
+        try await wait { charger.status?.clock != nil }
+        return charger
+    }
+
+    /// Drawing these again takes most of the time the app needs.
+    @Test func leavesOutReadingsForSettingsAndMenuBar() async throws {
+        let charger = try await readyCharger(calm: .seconds(600), poll: .milliseconds(20))
+        let before = try #require(charger.calmStatus)
+        // The answers to the many requests soon replace them in the status.
+        var seen: Set<Double> = []
+        charger.listener = { seen.insert($1.watts(of: .c1)) }
+        await confirmation(expectedCount: 0) { isTold in
+            withObservationTracking {
+                _ = (charger.settings, charger.calmStatus, charger.isSwitching(.c1))
+            } onChange: { isTold() }
+            for centiwatts: UInt16 in [100, 200, 300] {
+                try? push(centiwatts: centiwatts)
+                try? await wait { seen.contains(Double(centiwatts) / 100) }
+            }
+            let count = radio.count(of: .readStatus)
+            try? await wait { radio.count(of: .readStatus) > count + 3 }
+        }
+        #expect(charger.calmStatus == before)
+        #expect(charger.settings == before.settings)
+        #expect(radio.count(of: .readStatus) > 3)
+    }
+
+    @Test func tellsSettingsAtOnce() async throws {
+        let charger = try await readyCharger(calm: .seconds(600), poll: .seconds(600))
+        try push(centiwatts: 700)
+        try await wait { charger.status?.watts(of: .c1) == 7 }
+        #expect(charger.calmStatus?.watts(of: .c1) != 7)
+        for isOn in [false, true] {
+            charger.perform(.switchPort(.c1, on: isOn))
+            #expect(charger.settings?.controls[.c1]?.isOn == isOn)
+            #expect(charger.settings?.readings.isEmpty == true)
+            #expect(charger.calmStatus == charger.status)
+        }
+        #expect(charger.calmStatus?.watts(of: .c1) == 7)
+    }
+
+    /// Also the last ones before a pause.
+    @Test func tellsMenuBarReadingsAfterWhile() async throws {
+        let charger = try await readyCharger(calm: .milliseconds(200), poll: .seconds(600))
+        for centiwatts: UInt16 in [700, 800, 900] {
+            try push(centiwatts: centiwatts)
+            try push(centiwatts: centiwatts + 1)
+            try await wait { charger.calmStatus?.watts(of: .c1) == Double(centiwatts + 1) / 100 }
+            #expect(charger.calmStatus == charger.status)
+        }
     }
 
     /// The charger may take many seconds to follow.

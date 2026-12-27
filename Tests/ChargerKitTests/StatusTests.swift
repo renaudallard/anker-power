@@ -133,6 +133,7 @@ import Testing
 
     @Test func takesLiveReadings() throws {
         var status = try status()
+        let settings = status.settings
         let live = try #require(Fields(hex("""
             a10131 a2080401204e88131027 a3080400000000000000
             a81104ac050871fafffbff0000000000000000
@@ -147,6 +148,8 @@ import Testing
         #expect(status.models == [.c1: DeviceModel(brand: 0x0a, number: 0x04),
                                   .c4: DeviceModel(brand: 0x02, number: 0x00)])
         #expect(status.brightness == 60)
+        #expect(status.settings == settings)
+        #expect(settings.brightness == 60)
     }
 
     /// Every command must show up in the status at once and in the same place

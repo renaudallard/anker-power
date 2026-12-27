@@ -92,10 +92,7 @@ struct AnkerPowerApp: App {
                 .environment(updates)
                 .environment(names)
         } label: {
-            Image(systemName: "bolt.fill")
-            if charger.state == .ready, let status = charger.status {
-                Text(status.watts.formatted(.watts(digits: 0)))
-            }
+            MenuBarLabel(charger: charger)
         }
     }
 }
@@ -138,6 +135,18 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+/// A view of its own, or else each reading updates the whole app.
+private struct MenuBarLabel: View {
+    let charger: Charger
+
+    var body: some View {
+        Image(systemName: "bolt.fill")
+        if charger.state == .ready, let status = charger.calmStatus {
+            Text(status.watts.formatted(.watts(digits: 0)))
+        }
+    }
+}
+
 private struct MenuContent: View {
     @Environment(Charger.self) private var charger
     @Environment(Updates.self) private var updates
@@ -145,11 +154,13 @@ private struct MenuContent: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        if charger.state == .ready, let status = charger.status {
+        if charger.state == .ready, let status = charger.calmStatus {
             ForEach(status.model.groups, id: \.self) { group in
                 if let control = status.controls[group] {
+                    // The readings may be older than the switch.
+                    let watts = control.isOn ? status.watts(of: group) : 0
                     let state = charger.isSwitching(group)
-                        ? "waiting" : status.watts(of: group).formatted(.watts())
+                        ? "waiting" : watts.formatted(.watts())
                     Toggle("\(names.title(of: group))   \(state)",
                            isOn: Binding { control.isOn } set: {
                                charger.perform(.switchPort(group, on: $0))

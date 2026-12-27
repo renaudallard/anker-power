@@ -42,7 +42,7 @@ struct ContentView: View {
                 }
                 .padding(8)
             }
-            if let status = charger.status {
+            if let status = charger.settings {
                 StatusView(status: status)
             } else {
                 ConnectionView(state: charger.state, found: charger.found,
@@ -77,6 +77,7 @@ struct StatusView: View {
     @Environment(Names.self) private var names
     @State private var isRenaming = false
     @State private var name = ""
+    /// Without the readings, which would draw all of this again each second.
     let status: ChargerStatus
 
     var body: some View {
@@ -87,7 +88,7 @@ struct StatusView: View {
                     .padding(8)
             }
             TabView {
-                Tab("Ports", systemImage: "powerplug") { PortsView(status: status) }
+                Tab("Ports", systemImage: "powerplug") { LivePortsView(settings: status) }
                 if status.model.hasChargingModes {
                     Tab("Charging", systemImage: "bolt") { ChargingView(status: status) }
                 }
@@ -126,5 +127,15 @@ struct StatusView: View {
         (isConnected ? [] : ["The connection is lost. Trying again."])
             + status.problems
             + (status.isUpdating ? ["The charger is updating its firmware."] : [])
+    }
+}
+
+/// Follows the readings, so that the rest of the window does not have to.
+private struct LivePortsView: View {
+    @Environment(Charger.self) private var charger
+    let settings: ChargerStatus
+
+    var body: some View {
+        PortsView(status: charger.status ?? settings)
     }
 }

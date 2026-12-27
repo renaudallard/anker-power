@@ -69,6 +69,8 @@ import Observation
         var cloudPoll: Duration = .seconds(15)
         var cloudSilence: Duration = .seconds(45)
         var refresh: Duration = .milliseconds(300)
+        /// Between two changes of the readings in the menu bar.
+        var calm: Duration = .seconds(5)
         /// Between two requests to a charger that needs it.
         var spacing: Duration = .milliseconds(400)
         /// How long the last status stays when the connection is lost.
@@ -100,7 +102,15 @@ import Observation
     package private(set) var state = State.off(.notReady)
     package private(set) var found: [FoundCharger] = []
     /// Kept for a moment when the connection is lost, so check the state too.
-    package private(set) var status: ChargerStatus?
+    package private(set) var status: ChargerStatus? {
+        didSet { statusChanged() }
+    }
+    /// The status without readings, for all that need not be drawn again each
+    /// second.
+    package private(set) var settings: ChargerStatus?
+    /// The status for the menu bar, which macOS takes long to draw. It gets new
+    /// readings only every few seconds, but the rest at once.
+    package private(set) var calmStatus: ChargerStatus?
     /// Of the charger in use, or else of the one used last.
     package private(set) var model = ChargerModel.a2345
     /// The user interface clears this once the user knows.
@@ -116,12 +126,21 @@ import Observation
     private var failures = 0
     private var target: UUID?
     private var transfer: PictureTransfer?
-    /// In the order they were sent.
-    private var unanswered: [Request] = []
+    /// The ports the charger still has to turn on or off.
+    private var switching: Set<PortGroup> = []
     private var radio: any Radio
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let timing: Timing
+    /// In the order they were sent.
+    @ObservationIgnored private var unanswered: [Request] = [] {
+        didSet {
+            let groups = unanswered.compactMap { request -> PortGroup? in
+                if case .switchPort(let group, _) = request.command { group } else { nil }
+            }
+            if Set(groups) != switching { switching = Set(groups) }
+        }
+    }
     @ObservationIgnored private var session: Session?
     /// The status without changes the charger may not have got.
     @ObservationIgnored private var confirmed: ChargerStatus?
@@ -133,6 +152,8 @@ import Observation
     @ObservationIgnored private var polling: Task<Void, Never>?
     @ObservationIgnored private var refresh: Task<Void, Never>?
     @ObservationIgnored private var retry: Task<Void, Never>?
+    /// Runs while the menu bar waits for new readings.
+    @ObservationIgnored private var calming: Task<Void, Never>?
     @ObservationIgnored private var memory: Task<Void, Never>?
     @ObservationIgnored private var sending: Task<Void, Never>?
     /// What the user last chose for the clock on this connection.
@@ -219,9 +240,24 @@ import Observation
     }
 
     /// Whether the charger still has to confirm that it turned a port on or off.
-    package func isSwitching(_ group: PortGroup) -> Bool {
-        unanswered.contains {
-            if case .switchPort(group, _) = $0.command { true } else { false }
+    package func isSwitching(_ group: PortGroup) -> Bool { switching.contains(group) }
+
+    private func statusChanged() {
+        let settings = status?.settings
+        let isNew = settings != self.settings
+        if isNew { self.settings = settings }
+        if isNew || calming == nil { updateCalmStatus() }
+    }
+
+    private func updateCalmStatus() {
+        calming?.cancel()
+        calming = nil
+        guard calmStatus != status else { return }
+        calmStatus = status
+        calming = Task { [weak self, timing] in
+            try? await Task.sleep(for: timing.calm)
+            guard !Task.isCancelled else { return }
+            self?.updateCalmStatus()
         }
     }
 

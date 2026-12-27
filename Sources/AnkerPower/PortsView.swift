@@ -56,7 +56,6 @@ private struct PortRow: View {
     @Environment(Charger.self) private var charger
     @Environment(Thermostat.self) private var thermostat
     @Environment(Names.self) private var names
-    @State private var showsTimes = false
     let group: PortGroup
     let control: PortControl
     let status: ChargerStatus
@@ -91,19 +90,7 @@ private struct PortRow: View {
                 .font(.title2)
                 .monospacedDigit()
                 .foregroundStyle(status.watts(of: group) > 0 ? .primary : .tertiary)
-            Button("Name and times of \(group.name)", systemImage: "clock") { showsTimes = true }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .help(status.model.hasSchedules ? "Timer, schedule and name" : "Timer and name")
-                .popover(isPresented: $showsTimes) {
-                    TimesView(group: group, control: control,
-                              hasSchedules: status.model.hasSchedules)
-                }
-            Toggle(group.name, isOn: Binding { control.isOn } set: {
-                charger.perform(.switchPort(group, on: $0))
-            })
-            .labelsHidden()
-            .toggleStyle(.switch)
+            PortButtons(group: group, control: control, hasSchedules: status.model.hasSchedules)
         }
     }
 
@@ -134,5 +121,29 @@ private struct PortRow: View {
             times.append("Off at \(schedule.summary)")
         }
         return times
+    }
+}
+
+/// Apart from the readings, so that they need not be drawn again with them.
+private struct PortButtons: View {
+    @Environment(Charger.self) private var charger
+    @State private var showsTimes = false
+    let group: PortGroup
+    let control: PortControl
+    let hasSchedules: Bool
+
+    var body: some View {
+        Button("Name and times of \(group.name)", systemImage: "clock") { showsTimes = true }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .help(hasSchedules ? "Timer, schedule and name" : "Timer and name")
+            .popover(isPresented: $showsTimes) {
+                TimesView(group: group, control: control, hasSchedules: hasSchedules)
+            }
+        Toggle(group.name, isOn: Binding { control.isOn } set: {
+            charger.perform(.switchPort(group, on: $0))
+        })
+        .labelsHidden()
+        .toggleStyle(.switch)
     }
 }

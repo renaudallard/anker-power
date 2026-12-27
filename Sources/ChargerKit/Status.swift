@@ -294,6 +294,15 @@ package struct ChargerStatus: Equatable, Sendable {
         if model == .a2345 { readModels(fields.raw(0xa9)) }
     }
 
+    /// All but what changes with the live readings.
+    var settings: ChargerStatus {
+        var settings = self
+        settings.readings = [:]
+        settings.vendors = [:]
+        settings.models = [:]
+        return settings
+    }
+
     /// Counts the timers down, as the charger may not tell.
     mutating func letPass(seconds: Int64) {
         for (group, control) in controls where control.timerIsOn {
