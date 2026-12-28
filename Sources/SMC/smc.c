@@ -207,17 +207,13 @@ smc_open(void)
 double
 smc_cpu_temperature(struct smc *smc)
 {
-	double	sum = 0, value;
-	size_t	i, valid = 0;
+	double	hottest = NAN;
+	size_t	i;
 
-	for (i = 0; i < smc->count; i++) {
-		value = read_temperature(smc->connection, smc->sensors[i]);
-		if (!isnan(value)) {
-			sum += value;
-			valid++;
-		}
-	}
-	return valid > 0 ? sum / valid : NAN;
+	/* fmax only returns NAN if both values are. */
+	for (i = 0; i < smc->count; i++)
+		hottest = fmax(hottest, read_temperature(smc->connection, smc->sensors[i]));
+	return hottest;
 }
 
 void

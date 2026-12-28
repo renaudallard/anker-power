@@ -31,7 +31,7 @@ struct smc;
 
 /* NULL if there is no sensor for the processor, as in a virtual machine. */
 struct smc	*smc_open(void);
-/* In degrees Celsius, or NAN if no sensor has a sensible value. */
+/* Of the hottest sensor, in degrees Celsius. NAN if none has a sensible value. */
 double		 smc_cpu_temperature(struct smc *);
 void		 smc_close(struct smc *);
 

@@ -215,6 +215,9 @@ the Mac gets hot. Between the two the port stays as it is.
 Either of them can be Never. The port then only turns off, or only turns on, when the Mac
 gets as hot as the other temperature, and the app does not switch it back.
 
+The hottest spot of the processor counts, so the app may show much more than programs that
+show an average. It can get to 100 °C and more when the Mac is busy.
+
 This works while the app runs, the Mac is awake and the charger is connected. A rule goes
 before the port switch, the timer and the schedule, and only counts for the charger you
 made it for. The port stays as it is when you turn the rule off or quit the app.
@@ -257,7 +260,7 @@ swift test                   # run the tests
 | **Settings** | Stored on the charger. The app reads them as often as the readings and after every change, also when it was made on the charger or the phone. The 160 W charger goes on telling the ones it had when the connection began, so a change made on its screen only shows up after the next connection. |
 | **Power history** | Kept on the Mac only, in `~/Library/Application Support/com.renaudallard.anker-power/history.json`. Saved every five minutes while the charger is connected, and when you quit. A file it cannot read is kept under another name. Daily totals stay until you quit the app and delete the file. |
 | **Clock picture** | A JPEG of 480 x 200 pixels and at most 96 KB. Kept on the Mac beside the power history, in `clock.jpg`. |
-| **CPU temperature** | Read every five seconds from the sensors of the processor, while a rule is on or the tab is open. The average of six readings counts, and a port switches at most once a minute. macOS has no public interface for these sensors, so a new Mac may not work. |
+| **CPU temperature** | Read every five seconds from the sensors of the processor, while a rule is on or the tab is open. The hottest one counts, averaged over six readings, and a port switches at most once a minute. macOS has no public interface for these sensors, so a new Mac may not work. |
 | **Updates** | Asks GitHub for the latest release when it starts and every 12 hours. It waits up to an hour for the network, and tries again an hour after a failure. Apart from the Anker cloud, the app uses the internet for nothing else. It offers the download page and never installs anything by itself. |
 | **Ownership** | The app never sends the messages that link the charger to an Anker account or reset it. |
 
