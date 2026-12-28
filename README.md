@@ -228,8 +228,8 @@ The code that talks to the 250 W charger was tested with firmware 2.1.1.6, from 
 machine: connecting, the status and the live readings. The app was tried on a Mac with the
 same charger: it connects, shows the status and switches ports. The Anker cloud was tried with
 a real account and works. The power history, the clock and the other commands that change
-settings were not tried on a charger yet, and reading the CPU temperature was not tried on a
-real Mac.
+settings were not tried on a charger yet. Reading the CPU temperature was tried on a Mac with an
+M4 chip.
 
 Nothing was tried on a 160 W charger yet. The tests use answers that other people recorded from
 theirs, with firmware 1.5.1.2 as the app shows it. The app only sends it commands that these
