@@ -81,7 +81,7 @@ struct AnkerPowerApp: App {
         Window("Power History", id: Self.historyID) {
             HistoryView(history: history)
                 .environment(names)
-                .frame(minWidth: 480, minHeight: 480)
+                .windowFrame(minWidth: 480)
         }
         .windowResizability(.contentMinSize)
         .defaultSize(width: Self.windowWidth, height: 620)
@@ -114,6 +114,14 @@ private enum HelpPage: CaseIterable {
         case .manual: model.manual
         case .support: URL(string: "https://support.anker.com")!
         }
+    }
+}
+
+extension View {
+    /// Without a largest size macOS measures the whole page after each change to
+    /// find out how small the window can be.
+    func windowFrame(minWidth: Double) -> some View {
+        frame(minWidth: minWidth, maxWidth: .infinity, minHeight: 480, maxHeight: .infinity)
     }
 }
 

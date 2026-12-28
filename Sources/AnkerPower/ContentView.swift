@@ -51,7 +51,7 @@ struct ContentView: View {
                     .toolbar { HistoryButton() }
             }
         }
-        .frame(minWidth: AnkerPowerApp.windowWidth, minHeight: 480)
+        .windowFrame(minWidth: AnkerPowerApp.windowWidth)
         .navigationTitle(charger.id.flatMap(names.name) ?? "Anker Power")
         .alert("The charger refused the change", isPresented: isTelling(.refused)) {}
         .alert("The connection broke, so the change may not have reached the charger",

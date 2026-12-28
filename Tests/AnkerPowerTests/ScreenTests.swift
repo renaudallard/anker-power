@@ -169,7 +169,7 @@ import Testing
                                 isUnstable: Bool = false, _ charger: FoundCharger) async throws {
         try await draw(name, height: 480, isCloud: isCloud, model: charger.model, ConnectionView(
             state: state, found: [charger], isUnstable: isUnstable)
-            .frame(minWidth: AnkerPowerApp.windowWidth, minHeight: 480))
+            .windowFrame(minWidth: AnkerPowerApp.windowWidth))
     }
 
     @Test func drawsWindow() async throws {
