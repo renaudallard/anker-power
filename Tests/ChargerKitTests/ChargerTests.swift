@@ -306,6 +306,40 @@ import Testing
         defaults.set(radio.nearby.id.uuidString, forKey: "charger")
         radio.post(.on)
         try await wait { charger.state == .failed(.notUnderstood) }
+        #expect(radio.connections == 3)
+    }
+
+    @Test(arguments: [(0x001, "01"), (0x021, ""), (0x200, "00 a10131")] as [(UInt16, String)])
+    func connectsAfterOddAnswers(_ message: UInt16, _ answer: String) async throws {
+        radio.charger.oddAnswers[message] = Array(repeating: hex(answer), count: 2)
+        try await becomeReady()
+        #expect(radio.connections == 3)
+        // Only those in a row count.
+        radio.charger.oddAnswers[0x001] = [[1], [1]]
+        radio.post(.disconnected)
+        try await wait { radio.connections == 6 && charger.state == .ready }
+    }
+
+    @Test func stopsAtOddAnswerToTheDial() async throws {
+        defaults.set(radio.nearby.id.uuidString, forKey: "charger")
+        radio.post(.on)
+        try await wait { if case .confirming = charger.state { true } else { false } }
+        radio.post(.received(try radio.charger.seal(Frame.negotiation, 0x827, [])))
+        try await wait { if case .failed = charger.state { true } else { false } }
+        #expect(charger.state == .failed(.notUnderstood))
+        #expect(radio.connections == 1)
+    }
+
+    @Test func givesUpAfterManyOddAnswers() async throws {
+        radio.charger.oddAnswers[0x001] = Array(repeating: [1], count: 5)
+        radio.charger.acceptedTokens = [Self.token]
+        defaults.set(radio.nearby.id.uuidString, forKey: "charger")
+        radio.post(.on)
+        try await wait { charger.state == .failed(.notUnderstood) }
+        #expect(radio.connections == 3)
+        charger.start()
+        try await wait { charger.status != nil }
+        #expect(radio.connections == 6)
     }
 
     @Test func showsCommandsAtOnce() async throws {

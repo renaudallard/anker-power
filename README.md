@@ -253,7 +253,7 @@ swift test                   # run the tests
 
 | Component | Details |
 |---|---|
-| **Connection** | CoreBluetooth, one connection at a time. Reconnects when the charger comes back in reach, and waits longer after each failed attempt, up to about a minute. |
+| **Connection** | CoreBluetooth, one connection at a time. Reconnects when the charger comes back in reach, and waits longer after each failed attempt, up to about a minute. Gives up after three answers in a row that make no sense, or one while it waits for the dial. |
 | **Anker cloud** | HTTPS for the login, then MQTT over TLS with a certificate that Anker gives to the account. The messages are the same as over Bluetooth. |
 | **Encryption** | P-256 key exchange, then AES-128-GCM, with CryptoKit. The 250 W charger asks for a press on the dial before it accepts a new client. The 160 W charger gets the number of your Anker account if you signed in, or else a made up one. |
 | **Readings** | The 250 W charger sends live values about once a second for ten seconds, so the app asks again every eight. In the cloud it asks every fifteen, with a pause between. The 160 W charger may only send them to its owner. The menu bar only follows every five seconds, as macOS takes long to draw it. |

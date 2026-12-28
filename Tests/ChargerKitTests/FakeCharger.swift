@@ -50,6 +50,8 @@ struct FakeCharger {
     var expectedParts = 0
     /// Answers these commands with an error.
     var refused: Set<UInt16> = []
+    /// What it answers these requests with before it makes sense.
+    var oddAnswers: [UInt16: [[UInt8]]] = [:]
     var requests: [(message: UInt16, fields: Fields)] = []
 
     var serial = "A2345TESTSERIAL0"
@@ -63,6 +65,10 @@ struct FakeCharger {
         else { return nil }
         requests.append((frame.message, fields))
         guard !ignored.contains(frame.message) else { return nil }
+        if oddAnswers[frame.message]?.isEmpty == false,
+           let odd = oddAnswers[frame.message]?.removeFirst() {
+            return try seal(frame.channel, frame.message | Frame.response, odd)
+        }
         var writer = FieldWriter()
         switch frame.message {
         case 0x022 where refused.contains(frame.message):

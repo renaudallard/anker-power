@@ -98,6 +98,7 @@ import Observation
 
     private static let maximumDoublings = 6
     private static let unstableAfter = 3
+    private static let maximumOddAnswers = 3
 
     package private(set) var state = State.off(.notReady)
     package private(set) var found: [FoundCharger] = []
@@ -124,6 +125,8 @@ import Observation
 
     /// How often the connection got lost since it was last of use.
     private var failures = 0
+    /// How many answers in a row made no sense.
+    @ObservationIgnored private var oddAnswers = 0
     private var target: UUID?
     private var transfer: PictureTransfer?
     /// The ports the charger still has to turn on or off.
@@ -187,6 +190,7 @@ import Observation
         reset()
         radio.disconnect()
         failures = 0
+        oddAnswers = 0
         if target == nil {
             target = remembered
             model = rememberedModel
@@ -330,10 +334,10 @@ import Observation
         do {
             if let output = try session?.receive(packet) { follow(output) }
         } catch {
-            if error as? SessionError == .notAccepted {
-                fail(.notConfirmed)
-            } else {
-                fail(.notUnderstood)
+            switch error as? SessionError {
+            case .notAccepted: fail(.notConfirmed)
+            case .unsupported: fail(.notUnderstood)
+            default: misunderstand()
             }
         }
     }
@@ -387,6 +391,7 @@ import Observation
     private func handle(_ report: Report, to request: Request?) {
         switch report {
         case .status(var status):
+            oddAnswers = 0
             if let target { link(target) }
             let new = status
             if model.tellsOldSettings, let told {
@@ -407,7 +412,7 @@ import Observation
             watch(for: silence)
             tellReadings()
         case .badStatus:
-            if status == nil { fail(.notUnderstood) }
+            if status == nil { misunderstand() }
         case .clock(var clock):
             if let picture { clock?.recognize(picture) }
             confirmed?.clock = clock
@@ -573,6 +578,18 @@ import Observation
         if state == .connecting, let output = try? session?.skip() {
             return follow(output)
         }
+        drop()
+    }
+
+    /// A single answer that makes no sense may be an accident, but nobody has to
+    /// press the dial twice for it.
+    private func misunderstand() {
+        if case .confirming = state { return fail(.notUnderstood) }
+        oddAnswers += 1
+        if oddAnswers < Self.maximumOddAnswers { drop() } else { fail(.notUnderstood) }
+    }
+
+    private func drop() {
         radio.disconnect()
         lost()
     }
