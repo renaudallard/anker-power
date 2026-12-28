@@ -411,11 +411,11 @@ import Observation
         case .clock(var clock):
             if let picture { clock?.recognize(picture) }
             confirmed?.clock = clock
-            status?.clock = clock
+            change { $0.clock = clock }
             applyUnanswered()
         case .live(let fields):
             confirmed?.update(live: fields)
-            status?.update(live: fields)
+            change { $0.update(live: fields) }
             failures = 0
             tellReadings()
         case .wantsPicture(let id):
@@ -450,6 +450,14 @@ import Observation
         }
     }
 
+    /// Changing the status in place would tell all who follow it, even if nothing
+    /// is new.
+    private func change(_ set: (inout ChargerStatus) -> Void) {
+        guard var new = status else { return }
+        set(&new)
+        status = new
+    }
+
     private func countTimers() {
         guard model.tellsOldSettings else { return }
         let seconds = counted.duration(to: .now).components.seconds
@@ -459,12 +467,14 @@ import Observation
 
     /// The charger did not know these yet when it answered.
     private func applyUnanswered() {
-        for request in unanswered {
-            status?.apply(request.command)
-        }
-        // It may tell the old style until it has all of the picture.
-        if let transfer, isChosen(transfer.picture) {
-            status?.clock?.face = .picture(id: transfer.picture.id)
+        change { status in
+            for request in unanswered {
+                status.apply(request.command)
+            }
+            // It may tell the old style until it has all of the picture.
+            if let transfer, isChosen(transfer.picture) {
+                status.clock?.face = .picture(id: transfer.picture.id)
+            }
         }
     }
 

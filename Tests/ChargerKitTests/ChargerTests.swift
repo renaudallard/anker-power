@@ -449,6 +449,34 @@ import Testing
         #expect(radio.count(of: .readStatus) > 3)
     }
 
+    /// Else all that shows the status would be drawn again for nothing.
+    @Test func staysQuietWithoutNews() async throws {
+        let charger = try await readyCharger(calm: .seconds(600), poll: .milliseconds(20))
+        await confirmation(expectedCount: 0) { isTold in
+            withObservationTracking { _ = charger.status } onChange: { isTold() }
+            let count = radio.count(of: .readStatus)
+            try? await wait { radio.count(of: .readStatus) > count + 3 }
+        }
+    }
+
+    @Test func staysQuietWhileReadingsAreTheSame() async throws {
+        let charger = try await readyCharger(calm: .seconds(600), poll: .seconds(600))
+        var watts: [Double] = []
+        charger.listener = { watts.append($1.watts(of: .c1)) }
+        try push(centiwatts: 700)
+        try await wait { watts == [7] }
+        await confirmation(expectedCount: 0) { isTold in
+            withObservationTracking { _ = charger.status } onChange: { isTold() }
+            try? push(centiwatts: 700)
+            try? await wait { watts == [7, 7] }
+        }
+        await confirmation { isTold in
+            withObservationTracking { _ = charger.status } onChange: { isTold() }
+            try? push(centiwatts: 701)
+            try? await wait { watts == [7, 7, 7.01] }
+        }
+    }
+
     @Test func tellsSettingsAtOnce() async throws {
         let charger = try await readyCharger(calm: .seconds(600), poll: .seconds(600))
         try push(centiwatts: 700)
