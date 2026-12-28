@@ -25,10 +25,17 @@
 
 import AppKit
 import Foundation
+import Observation
 import SwiftUI
 import Testing
 @testable import AnkerPower
 @testable import ChargerKit
+
+@MainActor @Observable private final class Reading {
+    var status: ChargerStatus
+
+    init(status: ChargerStatus) { self.status = status }
+}
 
 /// Draws the screens, and keeps the pictures if SCREENS names a folder.
 @MainActor @Suite struct ScreenTests {
@@ -70,13 +77,26 @@ import Testing
         return status
     }
 
+    private func ports() throws -> PortsView {
+        let status = try status()
+        return PortsView(settings: status.settings) { status }
+    }
+
     /// The same buttons as the real window, as they take room from the tabs.
     private static let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
+
+    /// Something to do once a page is drawn, and what that has to change on it
+    /// or leave alone, measured from the top left.
+    private struct Change {
+        let changed: [CGRect]
+        var same: [CGRect] = []
+        let perform: () -> Void
+    }
 
     private func draw(_ name: String, height: CGFloat = 620, thermostat: Thermostat? = nil,
                       updates: Updates? = nil, portNames: [PortGroup: String] = [:],
                       isCloud: Bool = false, model: ChargerModel = .a2345,
-                      _ view: some View) async throws {
+                      _ view: some View, then change: Change? = nil) async throws {
         let suite = "ScreenTests-\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
@@ -105,16 +125,42 @@ import Testing
         // The tabs are in the toolbar, which belongs to the window.
         host.sceneBridgingOptions = .all
         host.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(300))
         let frame = try #require(host.superview)
-        let picture = try #require(frame.bitmapImageRepForCachingDisplay(in: frame.bounds))
-        frame.cacheDisplay(in: frame.bounds, to: picture)
+        try await Task.sleep(for: .milliseconds(300))
+        if let change {
+            let areas = (change.changed + change.same).map { frame.convert($0, from: host) }
+            let before = try areas.map { try colors(of: picture(of: frame, in: $0)) }
+            change.perform()
+            try await Task.sleep(for: .milliseconds(300))
+            for (index, area) in areas.enumerated() {
+                // Drawn in another way, a color may be rounded to the one beside it.
+                let after = try colors(of: picture(of: frame, in: area))
+                let isChanged = zip(before[index], after).contains { abs(Int($0) - Int($1)) > 4 }
+                #expect(isChanged == (index < change.changed.count), "\(name), area \(index)")
+            }
+        }
+        let picture = try picture(of: frame, in: frame.bounds)
         window.close()
         // macOS may ask the user about the keychain.
         if !isCloud, !model.knowsAccounts { #expect(vault.reads == 0) }
         let png = try #require(picture.representation(using: .png, properties: [:]))
         if let folder = ProcessInfo.processInfo.environment["SCREENS"] {
             try png.write(to: URL(filePath: folder).appending(path: "\(name).png"))
+        }
+    }
+
+    private func picture(of view: NSView, in area: NSRect) throws -> NSBitmapImageRep {
+        let picture = try #require(view.bitmapImageRepForCachingDisplay(in: area))
+        view.cacheDisplay(in: area, to: picture)
+        return picture
+    }
+
+    private func colors(of picture: NSBitmapImageRep) throws -> [UInt8] {
+        let bytes = try #require(picture.bitmapData)
+        try #require(picture.bitsPerSample == 8 && !picture.isPlanar)
+        return (0..<picture.pixelsHigh).flatMap { row in
+            UnsafeBufferPointer(start: bytes + row * picture.bytesPerRow,
+                                count: picture.pixelsWide * picture.bitsPerPixel / 8)
         }
     }
 
@@ -135,9 +181,25 @@ import Testing
     }
 
     @Test func drawsPorts() async throws {
-        try await draw("ports", PortsView(status: try status()))
+        try await draw("ports", try ports())
         try await draw("ports-names", portNames: [.c1: "Laptop", .a: "Watch and headphones"],
-                       PortsView(status: try status()))
+                       try ports())
+    }
+
+    @Test func followsReadings() async throws {
+        let reading = try Reading(status: status())
+        var writer = FieldWriter()
+        writer.typed(0xa5, [1, 0x28, 0x23, 0xd0, 0x07, 0x08, 0x07])
+        let fields = try #require(Fields(writer.bytes))
+        // The icons, what is connected, the watts and the total, all beside the
+        // end of the green bar.
+        let columns = [(30, 30), (72, 120), (480, 55), (560, 50)].map { x, width in
+            CGRect(x: x, y: 0, width: width, height: 620)
+        }
+        let page = PortsView(settings: reading.status.settings) { reading.status }
+        try await draw("ports-live", page, then: Change(changed: columns) {
+            reading.status.update(live: fields)
+        })
     }
 
     @Test func drawsTimes() async throws {
@@ -227,7 +289,7 @@ import Testing
         thermostat.set(TemperatureRule(isOn: true, turnOnAt: 55, turnOffAt: 85), for: .a)
         #expect(thermostat.rule(for: .a).turnOffAt == 85)
         try await draw("temperature", thermostat: thermostat, TemperatureView())
-        try await draw("ports-temperature", thermostat: thermostat, PortsView(status: try status()))
+        try await draw("ports-temperature", thermostat: thermostat, try ports())
     }
 
     @Test(arguments: [

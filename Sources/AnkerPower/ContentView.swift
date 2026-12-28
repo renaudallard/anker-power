@@ -88,7 +88,9 @@ struct StatusView: View {
                     .padding(8)
             }
             TabView {
-                Tab("Ports", systemImage: "powerplug") { LivePortsView(settings: status) }
+                Tab("Ports", systemImage: "powerplug") {
+                    PortsView(settings: status) { [charger] in charger.status ?? status }
+                }
                 if status.model.hasChargingModes {
                     Tab("Charging", systemImage: "bolt") { ChargingView(status: status) }
                 }
@@ -127,15 +129,5 @@ struct StatusView: View {
         (isConnected ? [] : ["The connection is lost. Trying again."])
             + status.problems
             + (status.isUpdating ? ["The charger is updating its firmware."] : [])
-    }
-}
-
-/// Follows the readings, so that the rest of the window does not have to.
-private struct LivePortsView: View {
-    @Environment(Charger.self) private var charger
-    let settings: ChargerStatus
-
-    var body: some View {
-        PortsView(status: charger.status ?? settings)
     }
 }
