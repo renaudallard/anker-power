@@ -44,17 +44,31 @@ struct HistoryView: View {
 
     var body: some View {
         // Readings come every second, which is too often to draw all of it again.
-        TimelineView(.periodic(from: .now, by: 10)) { context in
+        TimelineView(.periodic(from: .now, by: 60)) { context in
             HistoryContent(period: $period, log: history.log, ports: history.ports,
                            now: context.date, canSave: history.canSave)
         }
     }
 }
 
+/// The bar under the pointer.
+@MainActor @Observable final class ChartPointer {
+    /// Where the bar starts.
+    var start: Date? {
+        didSet { known = start }
+    }
+    /// The same for the chart itself, which takes long to draw, so it must not
+    /// follow the pointer.
+    @ObservationIgnored private(set) var known: Date?
+
+    func span(in spans: [PowerLog.Span]) -> PowerLog.Span? {
+        spans.first { $0.dates.lowerBound == start }
+    }
+}
+
 struct HistoryContent: View {
     @Binding var period: HistoryPeriod
-    /// Where the bar under the pointer starts.
-    @State private var pointer: Date?
+    @State var pointer = ChartPointer()
     let log: PowerLog
     let ports: [PortGroup]
     let now: Date
@@ -62,8 +76,6 @@ struct HistoryContent: View {
 
     var body: some View {
         let spans = log.spans(of: period, until: now)
-        let pointed = spans.first { $0.dates.lowerBound == pointer }
-        let total = spans.map(\.amount).reduce(PowerLog.Amount(), +)
         Form {
             Section {
                 Picker("Period", selection: $period) {
@@ -71,7 +83,8 @@ struct HistoryContent: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                chart(of: spans, pointed: pointed)
+                HistoryChart(pointer: pointer, period: period, spans: spans, ports: ports,
+                             dates: PowerLog.dates(of: period, until: now))
                     .frame(height: 220)
                     .overlay {
                         if spans.isEmpty {
@@ -85,12 +98,7 @@ struct HistoryContent: View {
                     """)
             }
             Section {
-                if let pointed {
-                    rows(period.title(of: pointed.dates), period.values(of: pointed.amount),
-                         unit: period.unit)
-                } else {
-                    rows("Total", total.energy, unit: "Wh")
-                }
+                HistoryRows(pointer: pointer, period: period, spans: spans, ports: ports)
             }
             if !canSave {
                 Label("New values cannot be saved and are lost when you quit the app.",
@@ -100,18 +108,24 @@ struct HistoryContent: View {
         }
         .formStyle(.grouped)
     }
+}
 
-    private func chart(of spans: [PowerLog.Span], pointed: PowerLog.Span?) -> some View {
-        let dates = PowerLog.dates(of: period, until: now)
+private struct HistoryChart: View {
+    let pointer: ChartPointer
+    let period: HistoryPeriod
+    let spans: [PowerLog.Span]
+    let ports: [PortGroup]
+    let dates: Range<Date>
+
+    var body: some View {
         let length = dates.upperBound.timeIntervalSince(dates.lowerBound)
         let lastLabel = dates.upperBound - 0.1 * length
-        return Chart(spans, id: \.dates.lowerBound) { span in
+        Chart(spans, id: \.dates.lowerBound) { span in
             let values = period.values(of: span.amount)
             ForEach(ports.filter { values[$0] != nil }, id: \.self) { port in
                 BarMark(x: .value("Time", span.dates),
                         y: .value(period.quantity, values[port] ?? 0))
                     .foregroundStyle(by: .value("Port", port.name))
-                    .opacity(pointed == nil || pointed == span ? 1 : 0.4)
             }
         }
         .chartXScale(domain: dates.lowerBound...dates.upperBound)
@@ -133,13 +147,54 @@ struct HistoryContent: View {
         .chartForegroundStyleScale(domain: ports.map(\.name), range: ports.map(\.color))
         // The rows below tell the colors.
         .chartLegend(.hidden)
-        .chartXSelection(value: Binding { pointer } set: { date in
+        .chartXSelection(value: Binding { pointer.known } set: { date in
             guard let date else {
-                pointer = nil
+                pointer.start = nil
                 return
             }
-            pointer = spans.first { $0.dates.contains(date) }?.dates.lowerBound
+            pointer.start = spans.first { $0.dates.contains(date) }?.dates.lowerBound
         })
+        .chartPlotStyle { plot in
+            plot.mask { ChartShade(pointer: pointer, spans: spans, dates: dates) }
+        }
+    }
+}
+
+/// Makes all but the bar under the pointer paler.
+private struct ChartShade: View {
+    let pointer: ChartPointer
+    let spans: [PowerLog.Span]
+    let dates: Range<Date>
+
+    var body: some View {
+        if let bar = pointer.span(in: spans)?.dates {
+            GeometryReader { plot in
+                let scale = plot.size.width / dates.upperBound.timeIntervalSince(dates.lowerBound)
+                let start = bar.lowerBound.timeIntervalSince(dates.lowerBound) * scale
+                Rectangle().opacity(0.4)
+                Rectangle()
+                    .frame(width: bar.upperBound.timeIntervalSince(bar.lowerBound) * scale)
+                    .offset(x: start)
+            }
+        } else {
+            Rectangle()
+        }
+    }
+}
+
+/// The values of the bar under the pointer, or else of all.
+private struct HistoryRows: View {
+    let pointer: ChartPointer
+    let period: HistoryPeriod
+    let spans: [PowerLog.Span]
+    let ports: [PortGroup]
+
+    var body: some View {
+        if let span = pointer.span(in: spans) {
+            rows(period.title(of: span.dates), period.values(of: span.amount), unit: period.unit)
+        } else {
+            rows("Total", spans.map(\.amount).reduce(PowerLog.Amount(), +).energy, unit: "Wh")
+        }
     }
 
     @ViewBuilder

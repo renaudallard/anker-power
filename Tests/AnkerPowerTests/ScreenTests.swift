@@ -340,6 +340,14 @@ import Testing
                 period: .constant(period), log: log, ports: PortGroup.allCases, now: now,
                 canSave: true))
         }
+        // The fourth of seven bars is in the middle, whatever the labels need.
+        let pointer = ChartPointer()
+        let bars = [140, 290, 440].map { CGRect(x: $0, y: 80, width: 12, height: 190) }
+        let day = log.spans(of: .week, until: now)[3].dates.lowerBound
+        let page = HistoryContent(period: .constant(.week), pointer: pointer, log: log,
+                                  ports: PortGroup.allCases, now: now, canSave: true)
+        try await draw("history-pointed", page, then: Change(
+            changed: [bars[0], bars[2]], same: [bars[1]]) { pointer.start = day })
         try await draw("history-empty", HistoryContent(
             period: .constant(.day), log: PowerLog(), ports: ChargerModel.a2687.groups, now: now,
             canSave: false))
