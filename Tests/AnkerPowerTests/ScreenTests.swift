@@ -139,11 +139,11 @@ import Testing
                 #expect(isChanged == (index < change.changed.count), "\(name), area \(index)")
             }
         }
-        let picture = try picture(of: frame, in: frame.bounds)
+        let page = try picture(of: frame, in: frame.bounds)
         window.close()
         // macOS may ask the user about the keychain.
         if !isCloud, !model.knowsAccounts { #expect(vault.reads == 0) }
-        let png = try #require(picture.representation(using: .png, properties: [:]))
+        let png = try #require(page.representation(using: .png, properties: [:]))
         if let folder = ProcessInfo.processInfo.environment["SCREENS"] {
             try png.write(to: URL(filePath: folder).appending(path: "\(name).png"))
         }
