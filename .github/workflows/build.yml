@@ -54,11 +54,17 @@ jobs:
           done
           exit 1
 
-      - name: Upload disk image
+      # The app looks for this name to update itself.
+      - name: Build archive
+        run: ditto -c -k --keepParent ".build/Anker Power.app" .build/anker-power-arm64.zip
+
+      - name: Upload disk image and archive
         uses: actions/upload-artifact@v7
         with:
           name: anker-power-arm64
-          path: .build/anker-power-arm64.dmg
+          path: |
+            .build/anker-power-arm64.dmg
+            .build/anker-power-arm64.zip
 
   release:
     needs: build
@@ -74,4 +80,6 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          files: anker-power-arm64.dmg
+          files: |
+            anker-power-arm64.dmg
+            anker-power-arm64.zip

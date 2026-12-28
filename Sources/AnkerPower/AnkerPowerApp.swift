@@ -189,7 +189,7 @@ private struct MenuContent: View {
         Button("Open Anker Power") { open(AnkerPowerApp.windowID) }
         Button("Power History") { open(AnkerPowerApp.historyID) }
         if let version = updates.newer {
-            Button("Download Version \(version)") { NSWorkspace.shared.open(Updates.page) }
+            update(to: version)
         }
         Menu("Help") {
             ForEach(HelpPage.allCases, id: \.self) { page in
@@ -203,6 +203,24 @@ private struct MenuContent: View {
         }
         Button("Quit") { NSApplication.shared.terminate(nil) }
             .keyboardShortcut("q")
+    }
+
+    @ViewBuilder private func update(to version: String) -> some View {
+        switch updates.progress {
+        case .installing:
+            Text("Installing Version \(version)")
+        case .installed:
+            Button("Restart to Use Version \(version)") { updates.restart() }
+        case .none, .failed:
+            let isFailed = updates.progress != .none
+            if isFailed { Text("Version \(version) could not be installed") }
+            if updates.canInstall {
+                Button("Update to Version \(version)") { updates.update() }
+            }
+            if isFailed || !updates.canInstall {
+                Button("Download Version \(version)") { NSWorkspace.shared.open(Updates.page) }
+            }
+        }
     }
 
     private func open(_ window: String) {

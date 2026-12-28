@@ -116,5 +116,5 @@ extension FixedWidthInteger where Self: UnsignedInteger {
 }
 
 extension Sequence where Element == UInt8 {
-    var hexDigits: String { map { String(format: "%02x", $0) }.joined() }
+    package var hexDigits: String { map { String(format: "%02x", $0) }.joined() }
 }

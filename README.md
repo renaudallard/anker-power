@@ -91,7 +91,7 @@ Both have to be the version sold outside mainland China. Other chargers do not w
 | **Display** | Brightness, screen timeout, clock format and direction of the dial |
 | **Clock** | Show a clock when the display turns off, in one of three styles or on a picture of your own, at the hours and on the days you choose, and festive pictures during the holidays |
 | **Names** | Call the charger and its ports what you like, only on your Mac |
-| **Updates** | Tells you when there is a new version of this app |
+| **Updates** | Tells you when there is a new version of this app, and installs it with one click |
 | **No account needed** | Talks to the charger over Bluetooth, without cloud or Wi-Fi. Only the 160 W charger may want to know its owner |
 | **Anker cloud** | If you prefer, talks to the 250 W charger over Wi-Fi and your Anker account instead |
 
@@ -108,6 +108,11 @@ and drag the app to Applications. It is for Macs with Apple silicon. For an Inte
 
 The app is not notarized. macOS blocks it the first time you open it. Go to
 **System Settings > Privacy & Security** and click **Open Anyway**.
+
+When there is a new version, click **Update** in the window or in the menu. The app downloads it,
+takes its place and starts again, which ends the connection to the charger for a moment. Versions
+before 0.4.2 only open the download page. So does an app that you built for an Intel Mac, one that
+runs from the disk image, and one that belongs to another user of the Mac.
 
 ## Usage
 
@@ -261,7 +266,7 @@ swift test                   # run the tests
 | **Power history** | Kept on the Mac only, in `~/Library/Application Support/com.renaudallard.anker-power/history.json`. Saved every five minutes while the charger is connected, and when you quit. A file it cannot read is kept under another name. Daily totals stay until you quit the app and delete the file. |
 | **Clock picture** | A JPEG of 480 x 200 pixels and at most 96 KB. Kept on the Mac beside the power history, in `clock.jpg`. |
 | **CPU temperature** | Read every five seconds from the sensors of the processor, while a rule is on or the tab is open. The hottest one counts, averaged over six readings, and a port switches at most once a minute. macOS has no public interface for these sensors, so a new Mac may not work. |
-| **Updates** | Asks GitHub for the latest release when it starts and every 12 hours. It waits up to an hour for the network, and tries again an hour after a failure. Apart from the Anker cloud, the app uses the internet for nothing else. It offers the download page and never installs anything by itself. |
+| **Updates** | Asks GitHub for the latest release when it starts and every 12 hours. It waits up to an hour for the network, and tries again an hour after a failure. Apart from the Anker cloud, the app uses the internet for nothing else. It installs nothing without a click. Then it downloads the zip file of the release, compares it with the checksum that GitHub gives for it, checks the signature and the version, and trades places with the new app in one step, so a failure leaves the old one as it is. All of this tells that the file is complete, not who made it. |
 | **Ownership** | The app never sends the messages that link the charger to an Anker account or reset it. |
 
 ## Project structure
@@ -320,6 +325,7 @@ Sources/AnkerPower/
     Names.swift          What the user calls the charger and its ports
     PortIcon.swift       Drawings of the USB-C and USB-A sockets
     Updates.swift        Looking for a newer version
+    Installer.swift      Replacing the app with a newer version
     Labels.swift         Names and units
     Info.plist           App bundle metadata
 icons/

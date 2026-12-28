@@ -35,13 +35,7 @@ struct ContentView: View {
     var body: some View {
         @Bindable var route = route
         VStack(spacing: 0) {
-            if let version = updates.newer {
-                HStack(spacing: 12) {
-                    Label("Version \(version) is available.", systemImage: "arrow.down.circle")
-                    Button("Download") { NSWorkspace.shared.open(Updates.page) }
-                }
-                .padding(8)
-            }
+            if let version = updates.newer { UpdateBar(version: version) }
             if let status = charger.settings {
                 StatusView(status: status)
             } else {
@@ -69,6 +63,46 @@ struct ContentView: View {
         } set: {
             if !$0, charger.trouble == trouble { charger.trouble = nil }
         }
+    }
+}
+
+private struct UpdateBar: View {
+    let version: String
+    @Environment(Updates.self) private var updates
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Label(text, systemImage: "arrow.down.circle")
+            switch updates.progress {
+            case .none:
+                if updates.canInstall {
+                    Button("Update") { updates.update() }
+                } else {
+                    download
+                }
+            case .installing:
+                ProgressView().controlSize(.small)
+            case .failed:
+                Button("Try Again") { updates.update() }
+                download
+            case .installed:
+                Button("Restart") { updates.restart() }
+            }
+        }
+        .padding(8)
+    }
+
+    private var text: String {
+        switch updates.progress {
+        case .none: "Version \(version) is available."
+        case .installing: "Installing version \(version)"
+        case .failed(let reason): "Version \(version) could not be installed. \(reason)"
+        case .installed: "Version \(version) is installed."
+        }
+    }
+
+    private var download: some View {
+        Button("Download") { NSWorkspace.shared.open(Updates.page) }
     }
 }
 
