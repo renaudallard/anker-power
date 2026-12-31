@@ -72,10 +72,30 @@ private struct RuleRows: View {
         }
         if rule.isOn {
             picker("Turn on at", binding(\.turnOnAt))
+            if rule.turnOnAt != nil { devicePicker }
             picker("Turn off at", binding(\.turnOffAt))
             Text(rule.summary)
                 .font(.callout)
                 .foregroundStyle(.secondary)
+            if rule.turnOnAt != nil, thermostat.areDevicesUnreadable {
+                Text(rule.unreadableDevices)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var devicePicker: some View {
+        let connected = thermostat.devices ?? []
+        let missing = rule.device.flatMap { connected.contains($0) ? nil : $0 }
+        let devices = connected + [missing].compactMap(\.self)
+        return Picker("Turn on only with", selection: binding(\.device)) {
+            Text("Any or no device").tag(USBDevice?.none)
+            ForEach(devices, id: \.self) { device in
+                let isMissing = device == missing && thermostat.devices != nil
+                Text((isMissing ? "Not connected: " : "") + device.title(among: devices))
+                    .tag(USBDevice?.some(device))
+            }
         }
     }
 

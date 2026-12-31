@@ -90,7 +90,7 @@ import Testing
     private struct Change {
         let changed: [CGRect]
         var same: [CGRect] = []
-        let perform: () -> Void
+        let perform: @MainActor () async throws -> Void
     }
 
     private func draw(_ name: String, height: CGFloat = 620, thermostat: Thermostat? = nil,
@@ -115,7 +115,9 @@ import Testing
             }))
             .environment(updates ?? Updates(current: "1"))
             .environment(names)
-            .environment(thermostat ?? Thermostat(charger: charger) { NoThermometer() }))
+            .environment(thermostat ?? Thermostat(charger: charger, devices: { [] }) {
+                NoThermometer()
+            }))
         _ = NSApplication.shared
         host.frame = NSRect(x: 0, y: 0, width: AnkerPowerApp.windowWidth, height: height)
         let window = NSWindow(contentRect: host.frame, styleMask: Self.style, backing: .buffered,
@@ -130,7 +132,7 @@ import Testing
         if let change {
             let areas = (change.changed + change.same).map { frame.convert($0, from: host) }
             let before = try areas.map { try colors(of: picture(of: frame, in: $0)) }
-            change.perform()
+            try await change.perform()
             try await Task.sleep(for: .milliseconds(300))
             for (index, area) in areas.enumerated() {
                 // Drawn in another way, a color may be rounded to the one beside it.
@@ -296,15 +298,30 @@ import Testing
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         defaults.set(UUID().uuidString, forKey: "charger")
         let charger = Charger(radio: NoRadio(), defaults: defaults, timing: Charger.Timing())
-        let thermostat = Thermostat(charger: charger, defaults: defaults,
-                                    timing: Thermostat.Timing()) { CPUThermometer() }
-        thermostat.set(TemperatureRule(isOn: true, turnOnAt: nil, turnOffAt: 80), for: .c1)
-        thermostat.set(TemperatureRule(isOn: true, turnOnAt: 75, turnOffAt: 60), for: .c4)
-        thermostat.set(TemperatureRule(isOn: true), for: .c3)
-        thermostat.set(TemperatureRule(isOn: true, turnOnAt: 55, turnOffAt: 85), for: .a)
-        #expect(thermostat.rule(for: .a).turnOffAt == 85)
-        try await draw("temperature", thermostat: thermostat, TemperatureView())
-        try await draw("ports-temperature", thermostat: thermostat, try ports())
+        let screen = USBDevice(vendor: 1, product: 2, serial: "A", name: "Screen")
+        let other = USBDevice(vendor: 1, product: 2, serial: "B", name: "Screen")
+        for (name, devices) in [("", [screen]), ("-unreadable", nil)] as [(String, [USBDevice]?)] {
+            let thermostat = Thermostat(
+                charger: charger, defaults: defaults, timing: Thermostat.Timing(),
+                devices: { devices }) { CPUThermometer() }
+            thermostat.set(TemperatureRule(isOn: true, turnOnAt: nil, turnOffAt: 80,
+                                           device: screen), for: .c1)
+            thermostat.set(TemperatureRule(isOn: true, turnOnAt: 75, turnOffAt: 60,
+                                           device: screen), for: .c4)
+            thermostat.set(TemperatureRule(isOn: true), for: .c3)
+            thermostat.set(TemperatureRule(isOn: true, turnOnAt: 55, turnOffAt: 85,
+                                           device: other), for: .a)
+            #expect(thermostat.rule(for: .a).turnOffAt == 85)
+            // Looking for the sensors takes a moment.
+            for _ in 0..<500 where thermostat.temperature == nil && !thermostat.isUnreadable {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(thermostat.devices == devices)
+            #expect(thermostat.areDevicesUnreadable == (devices == nil))
+            try await draw("temperature" + name, height: 1000, thermostat: thermostat,
+                           TemperatureView())
+            try await draw("ports-temperature" + name, thermostat: thermostat, try ports())
+        }
     }
 
     @Test(arguments: [
@@ -317,6 +334,101 @@ import Testing
     ] as [(Int?, Int?, String)])
     func describesRule(on: Int?, off: Int?, text: String) {
         #expect(TemperatureRule(isOn: true, turnOnAt: on, turnOffAt: off).summary == text)
+    }
+
+    /// The device only counts when the port turns on.
+    @Test(arguments: [
+        (75, 60, "On from 75 °C with Hub, off again at 60 °C"),
+        (60, 75, "Off from 75 °C, on again at 60 °C with Hub"),
+        (75, nil, "On at 75 °C or more with Hub"),
+        (nil, 75, "Off at 75 °C or more"),
+        (70, 70, "Choose two different temperatures."),
+    ] as [(Int?, Int?, String)])
+    func describesRuleWithDevice(on: Int?, off: Int?, text: String) {
+        let hub = USBDevice(vendor: 1, product: 2, serial: nil, name: "Hub")
+        #expect(TemperatureRule(isOn: true, turnOnAt: on, turnOffAt: off, device: hub).summary
+            == text)
+    }
+
+    @Test func tellsUnreadableDevices() {
+        var rule = TemperatureRule(isOn: true, turnOnAt: 75, turnOffAt: 60)
+        #expect(rule.unreadableDevices == "The USB devices of this Mac cannot be read.")
+        rule.device = USBDevice(vendor: 1, product: 2, serial: nil, name: "Hub")
+        #expect(rule.unreadableDevices
+            == "The USB devices of this Mac cannot be read, so the port does not turn on.")
+    }
+
+    @Test func namesSameDevicesApart() {
+        let devices = [(2, "A", "Screen"), (2, "B", "Screen"), (0x9a39, nil, "Hub")].map {
+            USBDevice(vendor: 1, product: $0, serial: $1, name: $2)
+        }
+        #expect(devices.map { $0.title(among: devices) }
+            == ["Screen 0001:0002 A", "Screen 0001:0002 B", "Hub"])
+        let hub = USBDevice(vendor: 2, product: 3, serial: nil, name: "Hub")
+        #expect(devices[2].title(among: devices + [hub]) == "Hub 0001:9a39")
+    }
+
+    /// There may be none, but macOS always has to tell.
+    @Test func findsDevices() async throws {
+        let devices = try #require(await USBDevice.connected())
+        let output = Pipe()
+        let tool = Process()
+        tool.executableURL = URL(filePath: "/usr/sbin/ioreg")
+        tool.arguments = ["-a", "-r", "-c", "IOUSBHostDevice", "-d", "1"]
+        tool.standardOutput = output
+        try tool.run()
+        let data = try output.fileHandleForReading.readToEnd() ?? Data()
+        tool.waitUntilExit()
+        try #require(tool.terminationStatus == 0)
+        let list = data.isEmpty ? [] : try #require(try PropertyListSerialization
+            .propertyList(from: data, format: nil) as? [[String: Any]])
+        let expected = try list.map {
+            USBDevice(vendor: try #require($0["idVendor"] as? Int),
+                      product: try #require($0["idProduct"] as? Int),
+                      serial: $0["kUSBSerialNumberString"] as? String,
+                      name: $0["kUSBProductString"] as? String)
+        }
+        // Without the serial numbers in what a failure prints.
+        let isSame = Set(devices) == Set(expected)
+        #expect(isSame)
+        #expect(Set(devices.map(\.name)) == Set(expected.map(\.name)))
+    }
+
+    private actor Ports {
+        var devices: [USBDevice]?
+
+        init(_ devices: [USBDevice]?) { self.devices = devices }
+
+        func set(_ devices: [USBDevice]?) { self.devices = devices }
+    }
+
+    /// If the device is gone, only its name in the menu changes. If macOS stops
+    /// to tell, there is one line more and all below it moves down.
+    @Test(arguments: [true, false]) func tellsMissingDevice(isReadable: Bool) async throws {
+        let suite = "ScreenTests-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        defaults.set(UUID().uuidString, forKey: "charger")
+        let charger = Charger(radio: NoRadio(), defaults: defaults, timing: Charger.Timing())
+        let screen = USBDevice(vendor: 1, product: 2, serial: "A", name: "Screen")
+        let devices = Ports([screen])
+        let thermostat = Thermostat(
+            charger: charger, defaults: defaults,
+            timing: Thermostat.Timing(interval: .milliseconds(10)),
+            devices: { await devices.devices }) { NoThermometer() }
+        thermostat.set(TemperatureRule(isOn: true, turnOnAt: 75, turnOffAt: 60,
+                                       device: screen), for: .c1)
+        let row = CGRect(x: 300, y: 203, width: 270, height: 32)
+        let below = CGRect(x: 20, y: 315, width: 600, height: 200)
+        try await draw("temperature-gone-\(isReadable)", height: 800, thermostat: thermostat,
+                       TemperatureView(), then: Change(changed: [isReadable ? row : below],
+                                                       same: [isReadable ? below : row]) {
+            await devices.set(isReadable ? [] : nil)
+            for _ in 0..<500 where thermostat.devices == [screen] {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(thermostat.devices == (isReadable ? [] : nil))
+        })
     }
 
     /// Virtual machines have no sensors.

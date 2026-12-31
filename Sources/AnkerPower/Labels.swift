@@ -190,18 +190,31 @@ extension Int {
     var degrees: String { "\(self) \u{b0}C" }
 }
 
+extension USBDevice {
+    func title(among devices: [USBDevice]) -> String {
+        devices.count { $0.name == name } > 1 ? "\(name) \(mark)" : name
+    }
+}
+
 extension TemperatureRule {
     var summary: String {
-        switch (turnOnAt, turnOffAt) {
+        let device = device.map { " with \($0.name)" } ?? ""
+        return switch (turnOnAt, turnOffAt) {
         case (nil, nil): "Choose at least one temperature."
-        case (let on?, nil): "On at \(on.degrees) or more"
+        case (let on?, nil): "On at \(on.degrees) or more\(device)"
         case (nil, let off?): "Off at \(off.degrees) or more"
         case (let on?, let off?) where on > off:
-            "On from \(on.degrees), off again at \(off.degrees)"
+            "On from \(on.degrees)\(device), off again at \(off.degrees)"
         case (let on?, let off?) where on < off:
-            "Off from \(off.degrees), on again at \(on.degrees)"
+            "Off from \(off.degrees), on again at \(on.degrees)\(device)"
         default: "Choose two different temperatures."
         }
+    }
+
+    /// What it means for the port if macOS does not tell the USB devices.
+    var unreadableDevices: String {
+        "The USB devices of this Mac cannot be read"
+            + (device == nil ? "." : ", so the port does not turn on.")
     }
 }
 

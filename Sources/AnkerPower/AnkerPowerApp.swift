@@ -51,7 +51,8 @@ struct AnkerPowerApp: App {
         let charger = route.charger
         charger.picture = ClockPicture(savedAt: ClockPicture.file)
         _charger = State(initialValue: charger)
-        _thermostat = State(initialValue: Thermostat(charger: charger) { CPUThermometer() })
+        _thermostat = State(initialValue: Thermostat(
+            charger: charger, devices: USBDevice.connected) { CPUThermometer() })
         let history = History(charger: charger, file: Self.folder.appending(path: "history.json"))
         _history = State(initialValue: history)
         _names = State(initialValue: Names(charger: charger))

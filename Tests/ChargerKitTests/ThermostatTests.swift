@@ -52,13 +52,33 @@ private actor FakeThermometer: Thermometer {
     }
 }
 
+private actor FakePorts {
+    private var devices: [USBDevice]?
+
+    init(_ devices: [USBDevice]?) { self.devices = devices }
+
+    func set(_ devices: [USBDevice]?) { self.devices = devices }
+
+    func connected() -> [USBDevice]? { devices }
+}
+
 @MainActor @Suite final class ThermostatTests {
+    private nonisolated static let screen = USBDevice(vendor: 1, product: 2, serial: "A",
+                                                      name: "Screen")
+    private nonisolated static let others = [
+        USBDevice(vendor: 1, product: 2, serial: "B", name: "Screen"),
+        USBDevice(vendor: 1, product: 2, serial: nil, name: "Screen"),
+        USBDevice(vendor: 1, product: 3, serial: "A", name: "Screen"),
+        USBDevice(vendor: 3, product: 2, serial: "A", name: "Screen"),
+    ]
+
     private let radio = FakeRadio()
     private let charger: Charger
     private let defaults: UserDefaults
     private let suite = "ThermostatTests-\(UUID())"
     private var thermometer = FakeThermometer(50)
     private var thermometers = 0
+    private let ports = FakePorts([])
 
     init() throws {
         defaults = try #require(UserDefaults(suiteName: suite))
@@ -75,7 +95,8 @@ private actor FakeThermometer: Thermometer {
     private func makeThermostat(pause: Duration = .seconds(60),
                                 gap: Duration = .seconds(20)) -> Thermostat {
         let timing = Thermostat.Timing(interval: .milliseconds(1), pause: pause, gap: gap)
-        return Thermostat(charger: charger, defaults: defaults, timing: timing) {
+        return Thermostat(charger: charger, defaults: defaults, timing: timing,
+                          devices: { [ports] in await ports.connected() }) {
             self.thermometers += 1
             return self.thermometer
         }
@@ -109,6 +130,11 @@ private actor FakeThermometer: Thermometer {
 
     private var switches: [[UInt8]] {
         radio.charger.requests.filter { $0.message == 0x207 }.map { $0.fields.typed(0xa2) ?? [] }
+    }
+
+    /// Whether the last switch turned its port on.
+    private var turnedOn: Bool? {
+        radio.charger.requests.last { $0.message == 0x207 }?.fields.byte(0xa3).map { $0 == 1 }
     }
 
     @Test(arguments: [
@@ -230,7 +256,8 @@ private actor FakeThermometer: Thermometer {
         try await connect()
         let thermostat = Thermostat(
             charger: charger, defaults: defaults,
-            timing: Thermostat.Timing(interval: .milliseconds(1), pause: .zero)) { Peaks() }
+            timing: Thermostat.Timing(interval: .milliseconds(1), pause: .zero),
+            devices: { [] }) { Peaks() }
         thermostat.set(try ruleForHeat(), for: .c1)
         try await wait { thermostat.temperature != nil }
         try await Task.sleep(for: .milliseconds(100))
@@ -248,6 +275,74 @@ private actor FakeThermometer: Thermometer {
         try await settle()
         #expect(thermostat.temperature == nil)
         #expect(switches.isEmpty)
+    }
+
+    /// The USB-A ports are off at first, the others on.
+    @Test(arguments: [[], others, nil] as [[USBDevice]?])
+    func turnsOnOnlyWithDevice(connected: [USBDevice]?) async throws {
+        try await connect()
+        await ports.set(connected)
+        await thermometer.set(90)
+        let thermostat = makeThermostat()
+        thermostat.set(TemperatureRule(isOn: true, turnOnAt: 75, turnOffAt: 60,
+                                       device: Self.screen), for: .a)
+        try await settle()
+        #expect(switches.isEmpty)
+        #expect(thermostat.areDevicesUnreadable == (connected == nil))
+        #expect(thermostat.devices == connected)
+        await ports.set(Self.others + [Self.screen])
+        try await wait { !self.switches.isEmpty }
+        #expect(switches == [[PortGroup.a.rawValue]])
+        #expect(turnedOn == true)
+    }
+
+    /// What was connected before must not count.
+    @Test(arguments: [[], nil] as [[USBDevice]?])
+    func forgetsDevice(connected: [USBDevice]?) async throws {
+        try await connect()
+        await ports.set([Self.screen])
+        await thermometer.set(65)
+        let thermostat = makeThermostat()
+        thermostat.set(TemperatureRule(isOn: true, turnOnAt: 75, turnOffAt: 60,
+                                       device: Self.screen), for: .a)
+        try await wait { thermostat.devices == [Self.screen] }
+        try await settle()
+        await ports.set(connected)
+        try await wait { thermostat.devices == connected }
+        await thermometer.set(90)
+        try await settle()
+        #expect(switches.isEmpty)
+        #expect(thermostat.areDevicesUnreadable == (connected == nil))
+        thermostat.set(TemperatureRule(), for: .a)
+        #expect(!thermostat.areDevicesUnreadable)
+    }
+
+    /// The fan has to stop after the Mac was taken away.
+    @Test(arguments: [[], nil] as [[USBDevice]?])
+    func turnsOffWithoutDevice(connected: [USBDevice]?) async throws {
+        try await connect()
+        await ports.set(connected)
+        await thermometer.set(40)
+        let thermostat = makeThermostat()
+        thermostat.set(TemperatureRule(isOn: true, turnOnAt: 75, turnOffAt: 60,
+                                       device: Self.screen), for: .c1)
+        try await wait { !self.switches.isEmpty }
+        #expect(switches == [[PortGroup.c1.rawValue]])
+        #expect(turnedOn == false)
+        #expect(thermostat.devices == connected)
+    }
+
+    @Test func tellsDevicesApart() {
+        #expect(!Self.others.contains(Self.screen))
+        #expect(Self.screen == USBDevice(vendor: 1, product: 2, serial: "A", name: "Monitor"))
+        let all = Self.others + [Self.screen]
+        #expect(Set(all + all).count == 5)
+        #expect(Set(all.map(\.mark)).count == 5)
+        #expect(USBDevice(vendor: 1, product: 2, serial: nil, name: " Hub \n").name == "Hub")
+        for name in [nil, "", "  "] {
+            #expect(USBDevice(vendor: 0x43e, product: 0x9a39, serial: "A", name: name).name
+                == "Device 043e:9a39")
+        }
     }
 
     @Test func waitsForConnection() async throws {
@@ -279,11 +374,18 @@ private actor FakeThermometer: Thermometer {
         let next = makeThermostat()
         #expect(next.rule(for: .a) == rule)
         #expect(next.rule(for: .c1) == TemperatureRule())
+        for device in Self.others {
+            var rule = rule
+            rule.device = device
+            next.set(rule, for: .a)
+            #expect(makeThermostat().rule(for: .a) == rule)
+            #expect(makeThermostat().rule(for: .a).device?.name == "Screen")
+        }
         defaults.set(Data("nonsense".utf8), forKey: "temperatureRules")
         #expect(makeThermostat().rule(for: .a) == TemperatureRule())
     }
 
-    /// These always had both temperatures.
+    /// These always had both temperatures and no device.
     @Test func readsRulesOfOlderVersions() {
         let saved = """
             ["\(radio.nearby.id)", [4, {"isOn": true, "turnOnAt": 55, "turnOffAt": 90}]]
@@ -300,8 +402,10 @@ private actor FakeThermometer: Thermometer {
 
         let viewer = Task { await thermostat.measure() }
         try await wait { thermostat.temperature == 50 }
+        #expect(thermostat.devices == [])
         viewer.cancel()
         try await wait { thermostat.temperature == nil }
+        #expect(thermostat.devices == nil)
 
         thermostat.set(TemperatureRule(isOn: true), for: .c2)
         try await wait { thermostat.temperature == 50 }
