@@ -201,10 +201,12 @@ extension TemperatureRule {
         let device = device.map { " with \($0.name)" } ?? ""
         return switch (turnOnAt, turnOffAt) {
         case (nil, nil): "Choose at least one temperature."
-        case (let on?, nil): "On at \(on.degrees) or more\(device)"
+        case (let on?, nil):
+            "On at \(on.degrees) or more\(device)" + (needsDevice ? ", off without it" : "")
         case (nil, let off?): "Off at \(off.degrees) or more"
         case (let on?, let off?) where on > off:
             "On from \(on.degrees)\(device), off again at \(off.degrees)"
+                + (needsDevice ? " or without it" : "")
         case (let on?, let off?) where on < off:
             "Off from \(off.degrees), on again at \(on.degrees)\(device)"
         default: "Choose two different temperatures."
@@ -215,6 +217,14 @@ extension TemperatureRule {
     var unreadableDevices: String {
         "The USB devices of this Mac cannot be read"
             + (device == nil ? "." : ", so the port does not turn on.")
+    }
+}
+
+extension Thermostat {
+    func summary(for group: PortGroup) -> String {
+        let rule = rule(for: group)
+        if isWaiting(group), let device = rule.device { return "Waits for \(device.name)" }
+        return rule.summary
     }
 }
 

@@ -53,13 +53,28 @@ private actor FakeThermometer: Thermometer {
 }
 
 private actor FakePorts {
+    private(set) var count = 0
     private var devices: [USBDevice]?
+    private var dropouts = 0
+    private var pause: Duration?
 
     init(_ devices: [USBDevice]?) { self.devices = devices }
 
     func set(_ devices: [USBDevice]?) { self.devices = devices }
 
-    func connected() -> [USBDevice]? { devices }
+    /// Finds nothing for this many lookups, and may sleep before the last one.
+    func dropOut(for lookups: Int, sleeping pause: Duration? = nil) {
+        dropouts = lookups
+        self.pause = pause
+    }
+
+    func connected() async -> [USBDevice]? {
+        count += 1
+        guard dropouts > 0 else { return devices }
+        dropouts -= 1
+        if dropouts == 0, let pause { try? await Task.sleep(for: pause) }
+        return []
+    }
 }
 
 @MainActor @Suite final class ThermostatTests {
@@ -92,9 +107,10 @@ private actor FakePorts {
         UserDefaults.standard.removePersistentDomain(forName: suite)
     }
 
-    private func makeThermostat(pause: Duration = .seconds(60),
+    private func makeThermostat(interval: Duration = .milliseconds(1),
+                                pause: Duration = .seconds(60),
                                 gap: Duration = .seconds(20)) -> Thermostat {
-        let timing = Thermostat.Timing(interval: .milliseconds(1), pause: pause, gap: gap)
+        let timing = Thermostat.Timing(interval: interval, pause: pause, gap: gap)
         return Thermostat(charger: charger, defaults: defaults, timing: timing,
                           devices: { [ports] in await ports.connected() }) {
             self.thermometers += 1
@@ -317,19 +333,547 @@ private actor FakePorts {
         #expect(!thermostat.areDevicesUnreadable)
     }
 
-    /// The fan has to stop after the Mac was taken away.
-    @Test(arguments: [[], nil] as [[USBDevice]?])
-    func turnsOffWithoutDevice(connected: [USBDevice]?) async throws {
+    private nonisolated static let fan = TemperatureRule(isOn: true, turnOnAt: 75, turnOffAt: 60,
+                                                         device: screen)
+
+    /// With the first port on, its device connected and a temperature at which
+    /// the rule leaves the port alone.
+    private func dock(_ thermostat: Thermostat, _ rule: TemperatureRule = fan) async throws {
+        radio.charger.isSwitchingPorts = true
+        try await connect()
+        #expect(charger.status?.controls[.c1]?.isOn == true)
+        await ports.set([Self.screen])
+        await thermometer.set(65)
+        thermostat.set(rule, for: .c1)
+        try await settle()
+        #expect(switches.isEmpty)
+        #expect(thermostat.rule(for: .c1).startedWithDevice == true)
+    }
+
+    private func waitForUnplugged(_ thermostat: Thermostat, switches count: Int = 1) async throws {
+        try await waitUntilOff(thermostat)
+        #expect(switches.count == count)
+        #expect(turnedOn == false)
+    }
+
+    private func waitUntilOff(_ thermostat: Thermostat) async throws {
+        try await wait {
+            self.charger.confirmedPower(of: .c1) == false
+                && thermostat.rule(for: .c1).startedWithDevice == nil
+        }
+    }
+
+    /// The fan stops when the Mac is taken away, but not again if somebody turns
+    /// it on then. Only the device brings the rule back.
+    @Test(arguments: [60, nil] as [Int?])
+    func turnsOffWhenUnplugged(turnOffAt: Int?) async throws {
+        let thermostat = makeThermostat(pause: .zero)
+        var rule = Self.fan
+        rule.turnOffAt = turnOffAt
+        try await dock(thermostat, rule)
+        await thermometer.set(95)
+        try await settle()
+        #expect(switches.isEmpty)
+        await ports.set([])
+        try await waitForUnplugged(thermostat)
+        try await settle()
+        #expect(switches.count == 1)
+
+        charger.perform(.switchPort(.c1, on: true))
+        for temperature in [95.0, 65, 20] {
+            await thermometer.set(temperature)
+            try await settle()
+        }
+        #expect(switches.count == 2)
+        #expect(charger.status?.controls[.c1]?.isOn == true)
+
+        await thermometer.set(65)
+        try await settle()
+        await ports.set([Self.screen])
+        try await settle()
+        #expect(switches.count == 2)
+        await thermometer.set(20)
+        try await settle()
+        #expect(switches.count == (turnOffAt == nil ? 2 : 3))
+        #expect(turnedOn == (turnOffAt == nil))
+    }
+
+    /// Somebody turned it on before this app ever saw the device, or macOS does not
+    /// tell whether it is there.
+    @Test(arguments: [[], others, nil] as [[USBDevice]?])
+    func leavesPortAloneWithoutDevice(connected: [USBDevice]?) async throws {
         try await connect()
         await ports.set(connected)
-        await thermometer.set(40)
+        await thermometer.set(95)
         let thermostat = makeThermostat()
-        thermostat.set(TemperatureRule(isOn: true, turnOnAt: 75, turnOffAt: 60,
-                                       device: Self.screen), for: .c1)
+        for group in PortGroup.allCases { thermostat.set(Self.fan, for: group) }
+        for temperature in [95.0, 65, 20] {
+            await thermometer.set(temperature)
+            try await settle()
+        }
+        #expect(switches.isEmpty)
+        #expect(thermostat.areDevicesUnreadable == (connected == nil))
+        #expect(thermostat.isWaiting(.c1) == (connected != nil))
+        #expect(thermostat.rule(for: .c1).startedWithDevice == (connected == nil ? nil : false))
+    }
+
+    /// After waking up or logging in it takes a moment until macOS lists it.
+    @Test func givesDeviceTimeToAppear() async throws {
+        radio.charger.isSwitchingPorts = true
+        try await connect()
+        await ports.set([Self.screen])
+        await ports.dropOut(for: Thermostat.missed - 1)
+        await thermometer.set(65)
+        let thermostat = makeThermostat()
+        thermostat.set(Self.fan, for: .c1)
+        try await wait { thermostat.rule(for: .c1).startedWithDevice != nil }
+        #expect(thermostat.rule(for: .c1).startedWithDevice == true)
+        await ports.set([])
+        try await waitForUnplugged(thermostat)
+    }
+
+    @Test func ignoresShortDropouts() async throws {
+        let thermostat = makeThermostat()
+        try await dock(thermostat)
+        for _ in 0..<5 {
+            await ports.dropOut(for: Thermostat.missed - 1)
+            try await settle()
+        }
+        #expect(switches.isEmpty)
+        await ports.dropOut(for: Thermostat.missed)
         try await wait { !self.switches.isEmpty }
-        #expect(switches == [[PortGroup.c1.rawValue]])
         #expect(turnedOn == false)
-        #expect(thermostat.devices == connected)
+    }
+
+    /// What was missed before the Mac slept says nothing about now.
+    @Test func countsAnewAfterSleep() async throws {
+        let thermostat = makeThermostat(gap: .milliseconds(400))
+        try await dock(thermostat)
+        await ports.dropOut(for: Thermostat.missed, sleeping: .milliseconds(600))
+        let count = await ports.count
+        try await wait { await self.ports.count > count + 3 * Thermostat.missed }
+        #expect(thermostat.devices == [Self.screen])
+        #expect(switches.isEmpty)
+    }
+
+    /// Only the temperature counts while macOS does not tell the devices.
+    @Test func doesNotTakeSilenceForUnplugged() async throws {
+        let thermostat = makeThermostat()
+        try await dock(thermostat)
+        await ports.set(nil)
+        try await settle()
+        #expect(thermostat.areDevicesUnreadable)
+        #expect(switches.isEmpty)
+        await thermometer.set(20)
+        try await wait { !self.switches.isEmpty }
+        #expect(turnedOn == false)
+    }
+
+    @Test func turnsOffWhenUnpluggedWithoutTemperature() async throws {
+        let thermostat = makeThermostat()
+        try await dock(thermostat)
+        await thermometer.set(nil)
+        try await wait { thermostat.isUnreadable }
+        await ports.set([])
+        try await waitForUnplugged(thermostat)
+        #expect(thermostat.isUnreadable)
+    }
+
+    @Test func triesAgainToTurnOffWhenUnplugged() async throws {
+        let thermostat = makeThermostat(pause: .milliseconds(50))
+        try await dock(thermostat)
+        radio.charger.refused = [0x207]
+        await ports.set([])
+        try await wait { self.switches.count >= 3 }
+        #expect(thermostat.rule(for: .c1).startedWithDevice == true)
+        radio.charger.refused = []
+        try await waitUntilOff(thermostat)
+    }
+
+    /// The pause between two switches is not for this.
+    @Test func turnsOffSoonAfterTurningOn() async throws {
+        let thermostat = makeThermostat()
+        try await dock(thermostat)
+        charger.perform(.switchPort(.c1, on: false))
+        try await wait { self.charger.confirmedPower(of: .c1) == false }
+        await thermometer.set(90)
+        try await wait { self.turnedOn == true }
+        #expect(thermostat.rule(for: .c1).startedWithDevice == true)
+        await ports.set([])
+        try await waitForUnplugged(thermostat, switches: 3)
+    }
+
+    /// The charger may take a while to turn a port on.
+    @Test func turnsOffWhatIsStillTurningOn() async throws {
+        let thermostat = makeThermostat()
+        try await dock(thermostat)
+        charger.perform(.switchPort(.c1, on: false))
+        try await wait { self.charger.confirmedPower(of: .c1) == false }
+        radio.charger.ignored = [0x207, 0x200]
+        await thermometer.set(90)
+        try await wait { self.charger.isSwitching(.c1) }
+        #expect(turnedOn == true)
+        await ports.set([])
+        try await settle()
+        #expect(turnedOn == false)
+        #expect(thermostat.rule(for: .c1).startedWithDevice == true)
+    }
+
+    @Test func turnsOffOnceConnectedAgain() async throws {
+        let thermostat = makeThermostat()
+        try await dock(thermostat)
+        radio.listener?(.disconnected)
+        #expect(charger.state == .waiting)
+        await ports.set([])
+        try await waitForUnplugged(thermostat)
+    }
+
+    /// The app may be started again while the Mac is somewhere else.
+    @Test func remembersDeviceWhenStartedAgain() async throws {
+        var thermostat: Thermostat? = makeThermostat()
+        try await dock(#require(thermostat))
+        thermostat = nil
+        await ports.set([])
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(switches.isEmpty)
+        thermostat = makeThermostat()
+        try await waitForUnplugged(#require(thermostat))
+        thermostat = nil
+        charger.perform(.switchPort(.c1, on: true))
+        await thermometer.set(20)
+        for devices in [[], [Self.screen], []] {
+            await ports.set(devices)
+            thermostat = makeThermostat()
+            try await settle()
+            #expect(thermostat?.rule(for: .c1).startedWithDevice == false)
+            await thermometer.set(65)
+            thermostat = nil
+        }
+        #expect(switches.count == 2)
+        #expect(turnedOn == true)
+    }
+
+    /// The rule did not even notice yet that the device is gone.
+    @Test func leavesPortToUser() async throws {
+        let thermostat = makeThermostat(interval: .milliseconds(20), pause: .zero)
+        try await dock(thermostat)
+        await ports.set([])
+        charger.perform(.switchPort(.c1, on: true))
+        for temperature in [95.0, 65, 20] {
+            await thermometer.set(temperature)
+            try await settle()
+        }
+        #expect(thermostat.rule(for: .c1).startedWithDevice == false)
+        #expect(switches.count == 1)
+        #expect(turnedOn == true)
+    }
+
+    /// The port has to get off, whoever wants that.
+    @Test func turnsOffWhatUserCouldNot() async throws {
+        let thermostat = makeThermostat(pause: .milliseconds(20))
+        try await dock(thermostat)
+        radio.charger.refused = [0x207]
+        await ports.set([])
+        charger.perform(.switchPort(.c1, on: false))
+        try await wait { self.charger.trouble == .refused }
+        try await settle()
+        #expect(thermostat.rule(for: .c1).startedWithDevice == true)
+        radio.charger.refused = []
+        try await waitUntilOff(thermostat)
+    }
+
+    /// The charger turned the port on, but its answer got lost with the
+    /// connection.
+    @Test func turnsOffWhatWasOnWithoutAnswer() async throws {
+        let thermostat = makeThermostat()
+        try await dock(thermostat)
+        charger.perform(.switchPort(.c1, on: false))
+        try await wait { self.charger.confirmedPower(of: .c1) == false }
+        radio.charger.ignored = [0x207, 0x200]
+        await thermometer.set(90)
+        try await wait { self.turnedOn == true }
+        await ports.set([])
+        try await wait { self.turnedOn == false }
+        radio.charger.setPort(.c1, isOn: true)
+        radio.listener?(.disconnected)
+        #expect(charger.state == .waiting)
+        try await settle()
+        #expect(thermostat.rule(for: .c1).startedWithDevice == true)
+        radio.charger.ignored = []
+        try await waitUntilOff(thermostat)
+    }
+
+    /// A fan turned on by hand stays on until the device is connected and the Mac
+    /// is cool, also if the device comes and goes before that.
+    @Test func leavesPortToUserUntilCool() async throws {
+        let thermostat = makeThermostat(pause: .zero)
+        try await dock(thermostat)
+        #expect(!thermostat.isWaiting(.c1))
+        await ports.set([])
+        try await waitForUnplugged(thermostat)
+        #expect(thermostat.isWaiting(.c1))
+        charger.perform(.switchPort(.c1, on: true))
+        try await settle()
+        for devices in [[Self.screen], [], [Self.screen], []] {
+            await ports.set(devices)
+            await thermometer.set(devices.isEmpty ? 20 : 95)
+            try await settle()
+            await thermometer.set(65)
+            try await settle()
+        }
+        #expect(switches.count == 2)
+        #expect(turnedOn == true)
+
+        await ports.set([Self.screen])
+        await thermometer.set(20)
+        try await waitForUnplugged(thermostat, switches: 3)
+        #expect(!thermostat.isWaiting(.c1))
+        await thermometer.set(95)
+        try await wait { self.turnedOn == true }
+        await ports.set([])
+        try await waitForUnplugged(thermostat, switches: 5)
+    }
+
+    /// Turned on while the device is there, the fan is no use without it.
+    @Test(arguments: [true, false])
+    func turnsOffWhatUserTurnedOnWithDevice(wasOn: Bool) async throws {
+        let thermostat = makeThermostat()
+        try await dock(thermostat)
+        await ports.set([])
+        try await waitForUnplugged(thermostat)
+        if wasOn {
+            charger.perform(.switchPort(.c1, on: true))
+            try await wait { thermostat.rule(for: .c1).startedWithDevice == false }
+        }
+        await ports.set([Self.screen])
+        try await settle()
+        #expect(thermostat.rule(for: .c1).startedWithDevice == (wasOn ? false : nil))
+        charger.perform(.switchPort(.c1, on: true))
+        try await wait { thermostat.rule(for: .c1).startedWithDevice == true }
+        await ports.set([])
+        try await waitForUnplugged(thermostat, switches: wasOn ? 4 : 3)
+    }
+
+    /// Once the rule turned the port on, it is no longer the choice of the user,
+    /// even if the charger never told that the port was off before.
+    @Test func takesPortBackWhenHot() async throws {
+        let thermostat = makeThermostat(pause: .zero)
+        try await dock(thermostat)
+        await ports.set([])
+        try await waitForUnplugged(thermostat)
+        charger.perform(.switchPort(.c1, on: true))
+        try await settle()
+        await ports.set([Self.screen])
+        await thermometer.set(95)
+        try await settle()
+        #expect(thermostat.rule(for: .c1).startedWithDevice == false)
+        radio.charger.ignored = [0x207, 0x200]
+        charger.perform(.switchPort(.c1, on: false))
+        try await wait { self.switches.count == 4 }
+        #expect(turnedOn == true)
+        #expect(thermostat.rule(for: .c1).startedWithDevice == true)
+    }
+
+    /// The fan was off when the Mac was taken away. Whoever turned it on since then,
+    /// on the phone or at the charger, wants it so.
+    @Test func leavesPortTurnedOnElsewhere() async throws {
+        let thermostat = makeThermostat(pause: .zero)
+        try await dock(thermostat)
+        charger.perform(.switchPort(.c1, on: false))
+        try await waitUntilOff(thermostat)
+        radio.failures = .max
+        radio.listener?(.disconnected)
+        radio.charger.setPort(.c1, isOn: true)
+        await ports.set([])
+        try await settle()
+        #expect(thermostat.rule(for: .c1).startedWithDevice == nil)
+        radio.failures = 0
+        try await wait { thermostat.rule(for: .c1).startedWithDevice == false }
+        for temperature in [95.0, 65, 20] {
+            await thermometer.set(temperature)
+            try await settle()
+        }
+        #expect(switches.count == 1)
+        #expect(charger.status?.controls[.c1]?.isOn == true)
+    }
+
+    @Test func startsAnewWithOtherDevice() async throws {
+        let thermostat = makeThermostat()
+        try await dock(thermostat)
+        var rule = Self.fan
+        rule.turnOnAt = 80
+        thermostat.set(rule, for: .c1)
+        #expect(thermostat.rule(for: .c1).startedWithDevice == true)
+        await ports.set([Self.others[0]])
+        try await waitForUnplugged(thermostat)
+        charger.perform(.switchPort(.c1, on: true))
+        try await wait { thermostat.rule(for: .c1).startedWithDevice == false }
+        rule.device = Self.others[0]
+        thermostat.set(rule, for: .c1)
+        #expect(thermostat.rule(for: .c1).startedWithDevice == nil)
+        try await wait { thermostat.rule(for: .c1).startedWithDevice == true }
+        await ports.set([])
+        try await waitForUnplugged(thermostat, switches: 3)
+    }
+
+    /// What happens while a rule is off is not its business.
+    @Test func startsAnewWhenTurnedOn() async throws {
+        let thermostat = makeThermostat()
+        try await dock(thermostat)
+        await ports.set([])
+        try await waitForUnplugged(thermostat)
+        charger.perform(.switchPort(.c1, on: true))
+        try await wait { thermostat.rule(for: .c1).startedWithDevice == false }
+        var rule = Self.fan
+        rule.isOn = false
+        thermostat.set(rule, for: .c1)
+        #expect(thermostat.rule(for: .c1).startedWithDevice == nil)
+        charger.perform(.switchPort(.c1, on: true))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(thermostat.rule(for: .c1).startedWithDevice == nil)
+        await ports.set([Self.screen])
+        thermostat.set(Self.fan, for: .c1)
+        try await wait { thermostat.rule(for: .c1).startedWithDevice == true }
+        await ports.set([])
+        try await waitForUnplugged(thermostat, switches: 4)
+    }
+
+    /// Both temperatures change one after the other, so the rule may make no sense
+    /// or be the other way round for a while.
+    @Test(arguments: [(60, 60), (50, 60), (nil, 60), (nil, nil)] as [(Int?, Int?)])
+    func remembersWhileTemperaturesChange(turnOnAt: Int?, turnOffAt: Int?) async throws {
+        let thermostat = makeThermostat()
+        try await dock(thermostat)
+        await thermometer.set(55)
+        let rule = TemperatureRule(isOn: true, turnOnAt: turnOnAt, turnOffAt: turnOffAt,
+                                   device: Self.screen)
+        let fan = TemperatureRule(isOn: true, turnOnAt: 50, turnOffAt: 45, device: Self.screen)
+        thermostat.set(rule, for: .c1)
+        try await settle()
+        await ports.set([])
+        try await settle()
+        #expect(switches.isEmpty)
+        #expect(thermostat.rule(for: .c1).startedWithDevice == true)
+        thermostat.set(fan, for: .c1)
+        try await waitForUnplugged(thermostat)
+
+        charger.perform(.switchPort(.c1, on: true))
+        try await wait { thermostat.rule(for: .c1).startedWithDevice == false }
+        await ports.set([Self.screen])
+        thermostat.set(rule, for: .c1)
+        try await settle()
+        thermostat.set(fan, for: .c1)
+        try await settle()
+        await ports.set([])
+        try await settle()
+        #expect(thermostat.rule(for: .c1).startedWithDevice == false)
+        #expect(switches.count == 2)
+    }
+
+    /// Halfway through, this one looks like a rule for a fan without its device.
+    @Test func givesTimeToChooseBothTemperatures() async throws {
+        let thermostat = makeThermostat(interval: .milliseconds(20))
+        try await dock(thermostat)
+        await ports.set([])
+        var rule = TemperatureRule(isOn: true, turnOnAt: 60, turnOffAt: 75, device: Self.screen)
+        thermostat.set(rule, for: .c1)
+        try await settle()
+        rule.turnOnAt = 80
+        thermostat.set(rule, for: .c1)
+        let count = await ports.count
+        try await wait { await self.ports.count > count }
+        rule.turnOffAt = 95
+        thermostat.set(rule, for: .c1)
+        try await settle()
+        #expect(thermostat.rule(for: .c1).startedWithDevice == true)
+        #expect(switches.isEmpty)
+    }
+
+    /// Somebody may turn the fan on at the charger as soon as it stops.
+    @Test func forgetsPortOnceOff() async throws {
+        let thermostat = makeThermostat(interval: .milliseconds(50))
+        try await dock(thermostat)
+        await ports.set([])
+        try await wait { self.charger.confirmedPower(of: .c1) == false }
+        #expect(thermostat.rule(for: .c1).startedWithDevice == nil)
+        #expect(turnedOn == false)
+    }
+
+    /// The answer to the first switch comes while the second one is under way.
+    @Test func forgetsNothingWhenTurnedOnAtOnce() async throws {
+        let thermostat = makeThermostat()
+        try await dock(thermostat)
+        await ports.set(nil)
+        try await wait { thermostat.areDevicesUnreadable }
+        charger.perform(.switchPort(.c1, on: false))
+        charger.perform(.switchPort(.c1, on: true))
+        try await wait { self.charger.confirmedPower(of: .c1) == true }
+        #expect(thermostat.rule(for: .c1).startedWithDevice == true)
+        #expect(switches.count == 2)
+    }
+
+    /// This counts for the other rules too, as the user may turn them into one for a
+    /// fan at any time.
+    @Test(arguments: [fan, TemperatureRule(isOn: true, turnOnAt: 60, turnOffAt: 75,
+                                           device: screen)])
+    func notesPortTurnedOffElsewhere(rule: TemperatureRule) async throws {
+        let thermostat = makeThermostat()
+        try await dock(thermostat)
+        thermostat.set(rule, for: .c1)
+        radio.charger.setPort(.c1, isOn: false)
+        radio.listener?(.disconnected)
+        try await waitUntilOff(thermostat)
+        #expect(switches.isEmpty)
+    }
+
+    @Test func notesNothingWithoutDevice() async throws {
+        radio.charger.isSwitchingPorts = true
+        try await connect()
+        charger.perform(.switchPort(.c1, on: false))
+        await thermometer.set(95)
+        let thermostat = makeThermostat()
+        thermostat.set(TemperatureRule(isOn: true, turnOnAt: 75, turnOffAt: 60), for: .c1)
+        try await wait { self.turnedOn == true }
+        try await settle()
+        #expect(thermostat.rule(for: .c1).startedWithDevice == nil)
+    }
+
+    /// Each port has a device of its own.
+    @Test func keepsPortsApart() async throws {
+        let thermostat = makeThermostat()
+        try await dock(thermostat)
+        var rule = Self.fan
+        rule.device = Self.others[0]
+        await ports.set([Self.screen, Self.others[0]])
+        thermostat.set(rule, for: .c2)
+        try await wait { thermostat.rule(for: .c2).startedWithDevice == true }
+        await ports.set([Self.others[0]])
+        try await waitForUnplugged(thermostat)
+        try await settle()
+        #expect(switches.count == 1)
+        #expect(thermostat.rule(for: .c2).startedWithDevice == true)
+        await ports.set([])
+        try await wait { thermostat.rule(for: .c2).startedWithDevice == nil }
+        #expect(switches == [[PortGroup.c1.rawValue], [PortGroup.c2.rawValue]])
+    }
+
+    /// This one is no fan, and has to stop charging when it gets hot.
+    @Test func turnsOffWhenHotWithoutDevice() async throws {
+        radio.charger.isSwitchingPorts = true
+        try await connect()
+        await thermometer.set(65)
+        let thermostat = makeThermostat(pause: .zero)
+        thermostat.set(TemperatureRule(isOn: true, turnOnAt: 60, turnOffAt: 75,
+                                       device: Self.screen), for: .c1)
+        try await settle()
+        #expect(switches.isEmpty)
+        await thermometer.set(90)
+        try await wait { self.turnedOn == false }
+        await thermometer.set(20)
+        try await settle()
+        #expect(switches.count == 1)
+        await ports.set([Self.screen])
+        try await wait { self.turnedOn == true }
     }
 
     @Test func tellsDevicesApart() {

@@ -84,7 +84,7 @@ Both have to be the version sold outside mainland China. Other chargers do not w
 | **Power history** | The power of the last 24 hours and the energy per day or month, for each USB-C port and the two USB-A ports together |
 | **Port switches** | Turn USB-C ports on and off one by one, and the two USB-A ports together |
 | **Timer and schedule** | Turn a port off after a while, or on and off at set times |
-| **CPU temperature** | Turn chosen ports on and off by the temperature of your Mac, for a fan or to stop charging when it gets hot. If you like, this only turns a port on while a USB device of your choice is connected to the Mac |
+| **CPU temperature** | Turn chosen ports on and off by the temperature of your Mac, for a fan or to stop charging when it gets hot. If you like, this only turns a port on while a USB device of your choice is connected to the Mac, and turns a fan off when the device is gone |
 | **Charging modes** | Automatic, port priority, dual laptop, low power or your own limits, which you can save under a name |
 | **Fast charging protocols** | Turn PPS, UFCS and others on or off for each USB-C port in your own limits |
 | **Compatibility** | The "Maximum compatibility" and "Identify devices" switches |
@@ -218,14 +218,25 @@ On at 75 °C and off at 60 °C suits a fan. The other way round, the port turns 
 the Mac gets hot. Between the two the port stays as it is.
 
 Either of them can be Never. The port then only turns off, or only turns on, when the Mac
-gets as hot as the other temperature, and the app does not switch it back.
+gets as hot as the other temperature, and the app does not switch it back when it is cool.
 
 A fan is of no use when the Mac is somewhere else, but over the Anker cloud the app can still turn
 it on from there. To prevent that, set **Turn on only with** to something that is connected to the
 Mac by USB when it is at its place, such as a screen or a hub. The rule then only turns the port on
-while that device is connected. It turns the port off with or without the device, so a fan that
-still runs when you take the Mac away stops once the Mac is as cool as you chose, as long as the
-app reaches the charger.
+while that device is connected, and turns it off about 15 seconds after the device is gone, however
+hot the Mac is. If the Mac sleeps by then, the port turns off once the Mac is awake and reaches the
+charger.
+
+After that the rule leaves the port alone until the device is connected again. If you turn a fan on
+yourself without the device, it stays on until the device is back and the Mac is as cool as you
+chose, or until you turn it off. One that you turn on while the device is connected still turns off
+when the device is gone. So does one that somebody turned off and on again elsewhere while the Mac
+slept, as the app cannot see that.
+
+If the fan stops because the screen goes to standby, choose a hub instead.
+
+A rule that turns a port off when the Mac gets hot does that without the device too. It only needs
+the device to turn the port on again.
 
 The menu lists the USB devices that are connected now. A screen is only among them if it is also a
 USB device, which one on HDMI is not. The app knows a device by its maker, model and serial
@@ -236,10 +247,9 @@ The hottest spot of the processor counts, so the app may show much more than pro
 show an average. It can get to 100 °C and more when the Mac is busy.
 
 This works while the app runs, the Mac is awake and the charger is connected. A rule goes
-before the port switch, the timer and the schedule, and only counts for the charger you
-made it for. Without its USB device it never turns a port on, but you and the schedule still
-can, until the rule turns it off. The port stays as it is when you turn the rule off or quit
-the app.
+before the port switch, the timer and the schedule, unless it waits for its USB device, and
+only counts for the charger you made it for. The port stays as it is when you turn the rule
+off or quit the app.
 
 ## Status
 
@@ -279,8 +289,8 @@ swift test                   # run the tests
 | **Settings** | Stored on the charger. The app reads them as often as the readings and after every change, also when it was made on the charger or the phone. The 160 W charger goes on telling the ones it had when the connection began, so a change made on its screen only shows up after the next connection. |
 | **Power history** | Kept on the Mac only, in `~/Library/Application Support/com.renaudallard.anker-power/history.json`. Saved every five minutes while the charger is connected, and when you quit. A file it cannot read is kept under another name. Daily totals stay until you quit the app and delete the file. |
 | **Clock picture** | A JPEG of 480 x 200 pixels and at most 96 KB. Kept on the Mac beside the power history, in `clock.jpg`. |
-| **CPU temperature** | Read every five seconds from the sensors of the processor, while a rule is on or the tab is open. The hottest one counts, averaged over six readings, and a port switches at most once a minute. macOS has no public interface for these sensors, so a new Mac may not work. |
-| **USB devices** | Looked up with IOKit together with the temperature. If that fails, a port that needs a device does not turn on. The chosen device, with its serial number, is only kept in the settings of the app on your Mac. |
+| **CPU temperature** | Read every five seconds from the sensors of the processor, while a rule is on or the tab is open. The hottest one counts, averaged over six readings, and a port switches at most once a minute, or sooner when its USB device is gone. macOS has no public interface for these sensors, so a new Mac may not work. |
+| **USB devices** | Looked up with IOKit together with the temperature. If that fails, a port that needs a device does not turn on. A device is gone after three lookups without it, so a short dropout does not count. The chosen device, with its serial number, is only kept in the settings of the app on your Mac. |
 | **Updates** | Asks GitHub for the latest release when it starts and every 12 hours. It waits up to an hour for the network, and tries again an hour after a failure. Apart from the Anker cloud, the app uses the internet for nothing else. It installs nothing without a click. Then it downloads the zip file of the release, compares it with the checksum that GitHub gives for it, checks the signature and the version, and trades places with the new app in one step, so a failure leaves the old one as it is. All of this tells that the file is complete, not who made it. |
 | **Ownership** | The app never sends the messages that link the charger to an Anker account or reset it. |
 

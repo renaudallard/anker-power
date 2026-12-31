@@ -47,6 +47,8 @@ struct FakeCharger {
     /// The parts of a picture in the order they came.
     var parts: [(index: Int, bytes: [UInt8])] = []
     var isTakingParts = true
+    /// Turns its ports on and off as asked, and tells so in its status.
+    var isSwitchingPorts = false
     var expectedParts = 0
     /// Answers these commands with an error.
     var refused: Set<UInt16> = []
@@ -114,10 +116,20 @@ struct FakeCharger {
             guard isTakingParts, next % 10 == 0 || next == expectedParts else { return nil }
             return try seal(channel, 0xa21, hex("00 a10131 a20302")
                 + UInt16(next).littleEndianBytes)
+        case 0x207 where isSwitchingPorts:
+            guard let group = fields.byte(0xa2).flatMap(PortGroup.init),
+                  let isOn = fields.byte(0xa3) else { return nil }
+            setPort(group, isOn: isOn == 1)
+            return try seal(channel, 0xa07, hex("00 a10131"))
         default:
             return try seal(channel, frame.message | Frame.response, hex("00 a10131"))
         }
         return try seal(Frame.negotiation, frame.message | Frame.response, [0] + writer.bytes)
+    }
+
+    mutating func setPort(_ group: PortGroup, isOn: Bool) {
+        let control = status.firstRange(of: [0xaa + group.rawValue, 0x14, 0x04])!
+        status[control.upperBound] = isOn ? 1 : 0
     }
 
     /// What the charger sends by itself after a press on the dial.

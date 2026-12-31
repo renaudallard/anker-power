@@ -88,7 +88,8 @@ private struct PortRow: View {
                         .foregroundStyle(.secondary)
                 }
                 if rule.isOn, rule.isValid {
-                    Label(thermostat.isUnreadable ? "CPU temperature not available" : rule.summary,
+                    Label(thermostat.isUnreadable ? "CPU temperature not available"
+                              : thermostat.summary(for: group),
                           systemImage: "thermometer.medium")
                         .font(.caption)
                         .foregroundStyle(.secondary)

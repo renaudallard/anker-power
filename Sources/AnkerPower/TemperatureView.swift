@@ -74,7 +74,7 @@ private struct RuleRows: View {
             picker("Turn on at", binding(\.turnOnAt))
             if rule.turnOnAt != nil { devicePicker }
             picker("Turn off at", binding(\.turnOffAt))
-            Text(rule.summary)
+            Text(thermostat.summary(for: group))
                 .font(.callout)
                 .foregroundStyle(.secondary)
             if rule.turnOnAt != nil, thermostat.areDevicesUnreadable {

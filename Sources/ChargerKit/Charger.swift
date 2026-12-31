@@ -122,6 +122,10 @@ import Observation
     @ObservationIgnored package var account: (() -> String?)?
     /// Hears of all new readings of the ports.
     @ObservationIgnored package var listener: ((UUID, ChargerStatus) -> Void)?
+    /// Hears of the ports the user turns on or off in this app.
+    @ObservationIgnored var userSwitched: ((PortGroup, Bool) -> Void)?
+    /// Hears of the ports the charger turned off for this app.
+    @ObservationIgnored var turnedOff: ((PortGroup) -> Void)?
 
     /// How often the connection got lost since it was last of use.
     private var failures = 0
@@ -241,6 +245,14 @@ import Observation
         }
         status?.apply(command)
         send(command, byUser: byUser)
+        if byUser, case .switchPort(let group, let isOn) = command { userSwitched?(group, isOn) }
+    }
+
+    /// Whether a port is on, as the charger confirmed on this connection. Nil if it
+    /// did not, or while a switch is under way.
+    func confirmedPower(of group: PortGroup) -> Bool? {
+        guard state == .ready, told != nil, !isSwitching(group) else { return nil }
+        return confirmed?.controls[group]?.isOn
     }
 
     /// Whether the charger still has to confirm that it turned a port on or off.
@@ -446,6 +458,9 @@ import Observation
         case .accepted:
             countTimers()
             if let request { confirmed?.apply(request.command) }
+            if case .switchPort(let group, on: false) = request?.command, !isSwitching(group) {
+                turnedOff?(group)
+            }
             readStatusSoon()
         case .refused:
             if request?.byUser == true { trouble = .refused }

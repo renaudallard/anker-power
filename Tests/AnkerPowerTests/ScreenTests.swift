@@ -336,11 +336,11 @@ import Testing
         #expect(TemperatureRule(isOn: true, turnOnAt: on, turnOffAt: off).summary == text)
     }
 
-    /// The device only counts when the port turns on.
+    /// Only a fan turns off without the device.
     @Test(arguments: [
-        (75, 60, "On from 75 °C with Hub, off again at 60 °C"),
+        (75, 60, "On from 75 °C with Hub, off again at 60 °C or without it"),
         (60, 75, "Off from 75 °C, on again at 60 °C with Hub"),
-        (75, nil, "On at 75 °C or more with Hub"),
+        (75, nil, "On at 75 °C or more with Hub, off without it"),
         (nil, 75, "Off at 75 °C or more"),
         (70, 70, "Choose two different temperatures."),
     ] as [(Int?, Int?, String)])
@@ -348,6 +348,28 @@ import Testing
         let hub = USBDevice(vendor: 1, product: 2, serial: nil, name: "Hub")
         #expect(TemperatureRule(isOn: true, turnOnAt: on, turnOffAt: off, device: hub).summary
             == text)
+    }
+
+    /// While the rule does nothing, its temperatures would mislead.
+    @Test(arguments: [true, false]) func tellsWhatRuleWaitsFor(isConnected: Bool) async throws {
+        let suite = "ScreenTests-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        defaults.set(UUID().uuidString, forKey: "charger")
+        let charger = Charger(radio: NoRadio(), defaults: defaults, timing: Charger.Timing())
+        let screen = USBDevice(vendor: 1, product: 2, serial: "A", name: "Screen")
+        let thermostat = Thermostat(
+            charger: charger, defaults: defaults, timing: Thermostat.Timing(),
+            devices: { isConnected ? [screen] : [] }) { NoThermometer() }
+        let fan = TemperatureRule(isOn: true, turnOnAt: 75, turnOffAt: 60, device: screen)
+        let other = TemperatureRule(isOn: true, turnOnAt: 60, turnOffAt: 75, device: screen)
+        thermostat.set(fan, for: .c1)
+        thermostat.set(other, for: .c2)
+        for _ in 0..<500 where thermostat.devices == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(thermostat.summary(for: .c1) == (isConnected ? fan.summary : "Waits for Screen"))
+        #expect(thermostat.summary(for: .c2) == other.summary)
     }
 
     @Test func tellsUnreadableDevices() {
